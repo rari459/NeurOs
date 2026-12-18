@@ -27,6 +27,8 @@ services:
       PAPERCLIP_DEPLOYMENT_MODE: authenticated
       PAPERCLIP_DEPLOYMENT_EXPOSURE: private
       PAPERCLIP_PUBLIC_URL: http://localhost:${NEUROS_PAPERCLIP_PORT:-33101}
+      PAPERCLIP_AUTH_PUBLIC_BASE_URL: http://localhost:${NEUROS_PAPERCLIP_PORT:-33101}
+      BETTER_AUTH_TRUSTED_ORIGINS: http://localhost:${NEUROS_PAPERCLIP_PORT:-33101}
       BETTER_AUTH_SECRET: ${NEUROS_AUTH_SECRET:?Set an independent session signing secret}
       PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${NEUROS_ACTION_SECRET:?Set an independent tool action signing secret}
     ports:
