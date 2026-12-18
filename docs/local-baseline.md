@@ -72,3 +72,29 @@ Pool membership requires saved [OpenAI](https://docs.paperclip.ing/connectors/op
 4. Stop and restart Paperclip. Confirm the project, issues, run results and evidence persist. Verify database restart separately.
 5. Start DEV-003 on an isolated branch. Give Claude a small real change with named checks. Configure Codex as the independent review stage. Require a commit SHA, check evidence and a verdict on that exact SHA. If a defect is found, verify the native return wake and a fresh review of the new SHA.
 6. Record duplicate, stale and interrupted cases with test fixtures before relying on unattended execution. Keep the pilot to two review rounds and record an actionable blocker if the cap is reached.
+
+## Readiness check
+
+`scripts/paperclip-ready.mjs` is a read-only Node CLI (no dependencies) that fetches `/api/health`, requires HTTP success and JSON `status` `ok`, and compares the reported build `commit` to the single `ghcr.io/paperclipai/paperclip:sha-<commit>` pin in `compose.yaml`. It writes no files and sends no credentials.
+
+```sh
+# Host: defaults to the published origin http://127.0.0.1:${NEUROS_PAPERCLIP_PORT:-33101}
+node scripts/paperclip-ready.mjs
+# Inside the container, or another explicit origin
+node scripts/paperclip-ready.mjs --base-url http://127.0.0.1:3100 --timeout-ms 3000
+# Host startup that exposes no build commit: readiness only
+node scripts/paperclip-ready.mjs --base-url http://localhost:33100 --no-commit-check
+```
+
+Options: `--base-url <url>`, `--timeout-ms <1-60000>` (default 5000, covers the whole request), `--expect-commit <40-hex sha>` (overrides the Compose pin), `--no-commit-check`, `--help`.
+
+Exit codes: `0` ready, `1` not ready (connection failure, timeout, non-2xx, malformed JSON, status not `ok`, missing or wrong commit), `2` usage or configuration error. Expected output:
+
+```text
+ready: http://127.0.0.1:3100/api/health status ok, commit <pinned sha>
+wrong revision: http://127.0.0.1:3100/api/health reports commit <sha>, expected <pin>
+not ready: status "starting" from http://127.0.0.1:3100/api/health
+timeout after 3000 ms waiting for http://127.0.0.1:3100/api/health
+```
+
+Fixture tests (local HTTP server, no network): `node --test test/*.test.mjs`
