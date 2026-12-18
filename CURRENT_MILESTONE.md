@@ -1,38 +1,21 @@
 # Current milestone
 
-## Status
-Documentation bootstrap complete; implementation has not started.
-The owner requested publication of the instruction set and a return to them before implementation. **Stop after publishing these documents. Await the owner's go-ahead before DEV-000, setup, or code changes.**
+M0 is in progress. The owner authorized implementation and requested ongoing GitHub checkpoints on December 17, 2026. Pause custom development if no meaningful external report has run end to end by December 31, 2026.
 
-## Objective after authorization
-M0: establish a pinned, supported native Paperclip baseline. The following milestone, M1, must prove a bounded implementer/reviewer flywheel that a fresh agent can resume from canonical state.
+- DEV-000 completed the [pinned source assessment](docs/gap-analysis.md). Local behavioral tests are tracked under DEV-001 and DEV-003.
+- DEV-001 is in progress. Docker Desktop was started. PostgreSQL 17.12 is accepting connections in an isolated, loopback-only smoke container with a named volume. The smoke database uses trust authentication and is for this single-user bootstrap only. Use the password-based instance in the [local baseline guide](docs/local-baseline.md) for retained work.
+- Host Node v24.13.1 meets the pinned release requirement. Claude Code 2.1.304 and Codex CLI 0.177.4 both reported logged-in sessions. Model execution, tool access, billing and quotas remain unverified.
+- The first pinned npm launch failed with ECOMPROMISED (cache lock). A retry with a dedicated cache is underway. No Paperclip issue, run or review evidence has been established yet.
 
-## Verified so far
-- The owner supplied design version 0.3, preserved in docs/HIGH_LEVEL_DESIGN.md.
-- rari459/NeurOs is accessible and public, with default branch main.
-- Before this documentation bootstrap, the remote root contained only README.md.
-- No Paperclip revision has been selected or tested.
-- No agents, database, service, workflow, credentials, or external project integration have been configured or verified.
+## Next bounded action
 
-## Next bounded task: DEV-000 (not started)
-After owner authorization:
-1. Inspect repository instructions and current state.
-2. Select and pin an upstream Paperclip revision; inspect source, documentation and licenses.
-3. Map the nine functional requirements to actual native source paths, APIs and tests in docs/gap-analysis.md. Mark unverified behavior explicitly.
-4. Identify supported local setup and prerequisites, including retained PostgreSQL/storage, runtime authentication and cost/access constraints.
-5. Recommend the smallest native baseline and record gaps without implementing speculative extensions.
+Complete the pinned Paperclip launch and confirm the health endpoint and external PostgreSQL mode. Then provision NeurOs and execute one safe assignment through each native adapter. Record live evidence and confirm persistence before moving the milestone.
 
-Acceptance: pinned revision, license evidence, source-backed FR mapping and explicit unknowns. This is not satisfied by vendor feature lists.
+## After M0
 
-## Subsequent sequence
-- DEV-001 / M0: supported local setup; real safe Claude and Codex tasks; retained state verified across restart.
-- DEV-003 / M1: real code change with deterministic checks, exact-revision independent review and native follow-up; duplicate/stale handoff and interruption evidence; no owner message relay.
-- DEV-010 / M2: meaningful authorized read-only Trading Council report with independent review and durable evidence.
+- DEV-003 / M1: real code change with deterministic checks, independent native review, revision wake when needed, and duplicate/stale/interruption evidence. See the verification sequence in the baseline guide.
+- DEV-010 / M2: meaningful authorized read-only Trading Council report with durable evidence and independent review.
 - M3: address demonstrated gaps with the smallest justified changes.
-- M4: meaningful Interview Helper task reusing the same core; confirm its actual repository and goals.
+- M4: reuse the same core for a meaningful Interview Helper task.
 
-## Current evidence and limitations
-Documentation publication is the only completed work. No runtime tests were run and no integration success is claimed. The two-week implementation kill-criterion clock has not started. Record the start date when implementation begins.
-
-## Resume
-Read AGENTS.md and docs/AGENT_HANDOFF.md. Check the latest owner instruction before proceeding. No implementation authorization should be inferred from the design's imperative language.
+See [agent handoff](docs/AGENT_HANDOFF.md) for how to resume and record evidence.

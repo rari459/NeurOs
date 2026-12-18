@@ -1,0 +1,33 @@
+# NeurOs local Paperclip baseline
+
+Use host Node 24.11 or newer, Docker with its Linux engine running, and working host Claude Code and Codex CLIs. The host CLI installation lets Paperclip use local adapter sessions. Run the commands from PowerShell in the NeurOs checkout.
+
+For a fresh retained database, create a private password and supply it for the container and Paperclip process. Keep the password outside Git and keep the same volume and password across restarts. Use a URL-safe random password.
+
+```powershell
+# Load POSTGRES_PASSWORD from your private environment first.
+if (-not $env:POSTGRES_PASSWORD) { throw 'Set POSTGRES_PASSWORD first.' }
+docker run --detach --name neuros-paperclip-postgres --publish 127.0.0.1:55432:5432 --mount source=neuros-paperclip-postgres,target=/var/lib/postgresql/data --env POSTGRES_USER=paperclip --env POSTGRES_DB=paperclip --env POSTGRES_PASSWORD postgres:17-alpine
+docker exec neuros-paperclip-postgres pg_isready -U paperclip -d paperclip
+```
+
+The container creation is a one-time step. Use `docker start neuros-paperclip-postgres` to resume it. If the initial verification container `neuros-paperclip-db` occupies port 55432, stop it before starting the fresh retained instance or use another loopback port and update the URL. Preserve the old volume if it already contains evidence.
+
+```powershell
+$env:DATABASE_URL = "postgres://paperclip:$($env:POSTGRES_PASSWORD)@127.0.0.1:55432/paperclip"
+$env:PORT = '33100'
+$pcData = Join-Path $env:LOCALAPPDATA 'NeurOs/paperclip'
+$pcCache = Join-Path $env:LOCALAPPDATA 'NeurOs/npm-cache'
+npx --cache $pcCache --registry https://registry.npmjs.org --yes paperclipai@2026.1214.0 onboard --yes --no-install-service --bind loopback --data-dir $pcData
+```
+
+On subsequent starts, use the same version and data directory with `run --no-repair --data-dir` instead of `onboard`. Keep the data directory private. Verify the actual URL printed on startup and confirm the service listens only on loopback.
+
+## Verification order
+
+1. Record Paperclip version, health, database mode and CLI login statuses without exposing identities or credentials.
+2. Create the NeurOs development project. Register Claude Code and Codex with native local adapters, budgets and periodic wakes disabled for the pilot.
+3. Assign one small task per adapter. Require a task comment containing a known marker and one successful deterministic check. Record issue and run IDs, usage if reported, and actual results.
+4. Stop and restart Paperclip. Confirm the project, issues, run results and evidence persist. Verify database restart separately.
+5. Start DEV-003 on an isolated branch. Give Claude a small real change with named checks. Configure Codex as the independent review stage. Require a commit SHA, check evidence and a verdict on that exact SHA. If a defect is found, verify the native return wake and a fresh review of the new SHA.
+6. Record duplicate, stale and interrupted cases with test fixtures before relying on unattended execution. Keep the pilot to two review rounds and record an actionable blocker if the cap is reached.

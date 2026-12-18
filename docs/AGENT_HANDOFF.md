@@ -3,16 +3,13 @@
 ## Purpose
 Allow another agent or a fresh session to resume verified work without replaying a conversation or requiring the owner to relay messages. This file describes a manual bootstrap protocol; it is not an implemented automated flywheel.
 
-## Bootstrap checkpoint
-- State: design and instruction publication only; implementation not started.
-- Canonical repository: https://github.com/rari459/NeurOs (main).
-- Architecture: HIGH_LEVEL_DESIGN.md in this directory, version 0.3.
-- Current scope and next task: ../CURRENT_MILESTONE.md.
-- Current stop condition: return to the owner after publishing; wait for implementation go-ahead.
-- Runtime evidence: none. No selected upstream revision, installed Paperclip, registered agents, verified credentials or tested collaboration loop.
-- Design source: owner-provided Agentic_OS_High_Level_Design.md, retained verbatim apart from trailing whitespace.
-- No live brokerage writes or production automation changes are authorized by this handoff.
+## Resume checkpoint
 
+- Canonical repository: https://github.com/rari459/NeurOs.
+- Implementation branch: codex/paperclip-baseline. Open draft PR: https://github.com/rari459/NeurOs/pull/1.
+- Scope: the owner authorized implementation and ongoing checkpoints. Start with CURRENT_MILESTONE.md and its linked setup and verification guide.
+- Source pin: Paperclip v2026.1214.0 at 39ab339c76103f7731d7c6a9e81910985f3516a5.
+- No live brokerage writes or changes to production automations are in scope.
 ## Checkpoint before yielding
 Use the authoritative Paperclip task once available. During bootstrap, update CURRENT_MILESTONE.md with concise facts and links. Include:
 1. Current assignment, scope, acceptance criteria and owner authorization boundaries.
