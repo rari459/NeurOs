@@ -1,0 +1,23 @@
+neuros: "0.1"
+name: my-project
+goal: Describe what this project does in one sentence
+inherit:
+  - global
+
+agents:
+  worker:
+    runtime: claude-code
+
+workflows:
+  hello:
+    run: python run.py hello
+    level: 1
+  full:
+    run: python run.py full
+    entrypoint: "workflows.main:run_full"
+    level: 2
+
+limits:
+  max_parallel_agents: 2
+  max_review_rounds: 2
+  max_tokens_per_run: 100000
