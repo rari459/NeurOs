@@ -29,6 +29,8 @@ The executor submits by setting the issue to `done` and including the commit and
 
 Cap the pilot at two reviews. If the second review still fails or an action has an uncertain result, surface the issue to the owner and stop. The configured policy is a native single-stage review, so the pilot must verify how the review cap is enforced before relying on unattended use. A clean first submission can be accepted. Test the rejection path separately with a controlled fixture if needed.
 
+If the next review wake is skipped while an earlier run releases its environment lease, inspect the issue's wake diagnostics. Wait for cleanup. Once the issue is still in review with the intended reviewer, no active execution and no recovery action, use one issue-scoped manual reviewer wake with a stable idempotency key for that revision. Record that intervention in the results.
+
 ## Evidence
 
 Record issue and run IDs, state transitions, wake timing, exact commit SHAs, test evidence, and separate execution, validation and review verdicts. Check stale and duplicate submissions plus recovery after interruption. A completed run with a missing artifact or failing check cannot count as an accepted result. Record which behavior was observed and which remains untested.
