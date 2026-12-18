@@ -41,4 +41,4 @@ On December 18, 2026, the [bundled provisioner](local-baseline.md#google-antigra
 
 Run `bf0d184a-9627-451c-98be-d868beb77b20` succeeded with exit code 0 and backend `acpx_runtime`. Its usage record names `gemini-4-neon-low`. NEU-25 is `done`, and the completion contract links to agent-authored comment `e5cd415a-ef1d-4602-9edb-19ee428fb2a0` with `NEUROS_ANTIGRAVITY_READY`. This validates one native task through the dedicated provider. Cross-provider routing is still limited to the existing Codex and Claude pool.
 
-The board recovered the skipped review wake on [NEU-24](http://localhost:33101/NEU/issues/NEU-24) once the prior lease cleared. Check run `3999d480-5176-4aa1-9ecf-36e0bd77e71d` and the existing review stage for a decision before sending another wake. This was a design review.
+The board recovered the skipped design review wake on [NEU-24](http://localhost:33101/NEU/issues/NEU-24) once the prior lease cleared. Codex requested changes, and Paperclip reassigned the issue and started Claude run `5e24feb3-e3b4-4808-890c-975e1ad982fd`. Check the issue for a revised artifact and its independent review before sending another wake.
