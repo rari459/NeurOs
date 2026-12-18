@@ -32,9 +32,15 @@ from .paperclip import PaperclipInboxLink, format_inbox_description
 
 try:
     from dbos import DBOS as _DBOS, SetWorkflowID as _SetWorkflowID  # type: ignore[import]
+    from dbos._registrations import _dbos_global_registry as _dbos_reg  # type: ignore[import]
     _DBOS_AVAILABLE = True
 
+    def _dbos_is_active() -> bool:
+        return getattr(_dbos_reg, "dbos", None) is not None
+
     def _dbos_workflow_id() -> str | None:
+        if not _dbos_is_active():
+            return None
         try:
             return _DBOS.workflow_id  # type: ignore[attr-defined]
         except Exception:
@@ -42,17 +48,22 @@ try:
 
     class _DBOSCtx:
         def __init__(self, wid: str) -> None:
-            self._ctx = _SetWorkflowID(wid)
+            self._ctx = _SetWorkflowID(wid) if _dbos_is_active() else None
 
         def __enter__(self):
-            self._ctx.__enter__()
+            if self._ctx is not None:
+                self._ctx.__enter__()
             return self
 
         def __exit__(self, *a):
-            return self._ctx.__exit__(*a)
+            if self._ctx is not None:
+                return self._ctx.__exit__(*a)
 
 except ImportError:
     _DBOS_AVAILABLE = False
+
+    def _dbos_is_active() -> bool:  # type: ignore[misc]
+        return False
 
     def _dbos_workflow_id() -> str | None:  # type: ignore[misc]
         return None
@@ -170,7 +181,8 @@ def workflow(
 
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
-            backend = "dbos" if _DBOS_AVAILABLE else "local"
+            use_dbos = _dbos_is_active()
+            backend = "dbos" if use_dbos else "local"
 
             # In DBOS mode use the DBOS-assigned workflow ID; otherwise generate one.
             run_id = _dbos_workflow_id() or str(uuid.uuid4())
@@ -201,7 +213,7 @@ def workflow(
 
             token = _current_run.set(ctx)
             try:
-                result = dbos_func(*args, **kwargs)
+                result = dbos_func(*args, **kwargs) if use_dbos else func(*args, **kwargs)
                 store.finish_run(run_id, "completed")
                 return result
             except (TokenBudgetExceeded, ApprovalRejected) as exc:
@@ -288,7 +300,8 @@ def step(
 
         @functools.wraps(func)
         def wrapper(*a, **kw):
-            return _run_step(step_name, dbos_func, *a, **kw)
+            target = dbos_func if _dbos_is_active() else func
+            return _run_step(step_name, target, *a, **kw)
 
         wrapper._neuros_step = True  # type: ignore[attr-defined]
         wrapper._neuros_name = step_name  # type: ignore[attr-defined]
