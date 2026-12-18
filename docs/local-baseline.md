@@ -48,6 +48,16 @@ docker compose --env-file $pcSecrets exec --user node paperclip codex login stat
 
 After login, verify the actual adapter with its marker task. Keep device codes and authentication files outside Git.
 
+### Google Antigravity runtime
+
+On the pinned Linux Compose image, the `paperclipai runtime setup antigravity` wrapper rejects the image layout. Use the same image's bundled provider-pack provisioner as the `node` service user. This gives the provisioner a minimal environment and stores the verified runtime on the persistent `/paperclip` volume.
+
+```powershell
+docker compose --env-file $pcSecrets exec -T --user node -w /tmp paperclip env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 timeout 120 node --use-env-proxy /opt/paperclip-runner/provider-pack/dist/cli/provision-antigravity.cjs
+```
+
+Run Paperclip's native environment test on the dedicated Antigravity agent with its saved Google subscription and exact model. If setup is still verifying after a previous failure, use Paperclip's lifecycle retry and wait for `ready`. Check an assigned marker issue for an agent-authored completion comment, a successful run, and the issue's final state. The environment test verifies metadata without sending a model prompt.
+
 ## Experimental connection pool
 
 The Linux instance has `enableAiConnectionRouters` enabled. The reference router from [Paperclip PR #21097](https://github.com/paperclipai/paperclip/pull/21097) is installed from the contributor's source at commit `8084c639f4797ee6c887ffb0605f57f63bf31f59`. The PR was closed without merging and the package is unpublished. The pilot build uses the SDK, esbuild and Vitest from the pinned Paperclip image. All 52 router policy and worker tests passed. Paperclip registered `paperclipai.plugin-ai-connection-router` v0.1.0 as ready from `/paperclip/neuros/router-8084c639` on the persistent volume. The plugin receives authorized routing candidates and its own state, with no account credentials passed to the routing hook.

@@ -33,4 +33,12 @@ Run `pwsh -NoProfile -File scripts/hourly-maintenance.ps1` on the local NeurOs c
 
 The same command checks the existing `codex/paperclip-baseline` branch and pushes its committed work to the verified NeurOs GitHub origin only when the update is a fast-forward. Working files, other branches and agent workspaces are outside the sync. Use `-Quota` or `-Sync` to run only one part. The hourly check requires the local Codex scheduler and the Docker host to be running.
 
-The hourly automation is active in the local Codex app. Initial verification found Codex available despite a current Paperclip quota hold, skipped Claude because it had no hold, and pushed and verified the checkpoint branch. NEU-25 tracks Antigravity. Paperclip lists the saved Google subscription as connected, but its native adapter probe failed at the Linux installation check before verifying the account. The dedicated marker task is blocked. The pinned two-provider pool schema does not accept an Antigravity member.
+The hourly automation is active in the local Codex app. Initial verification found Codex available despite a current Paperclip quota hold, skipped Claude because it had no hold, and pushed and verified the checkpoint branch.
+
+## Antigravity smoke test
+
+On December 18, 2026, the [bundled provisioner](local-baseline.md#google-antigravity-runtime) verified and installed Google Antigravity 1.5.19 (Linux x64, build `1.5.19-4821414830800896`). Paperclip's environment test passed for the saved Google subscription and exact model `gemini-4-neon-low`. The native lifecycle retry made the dedicated pilot ready and its original queued [NEU-25](http://localhost:33101/NEU/issues/NEU-25) run proceeded.
+
+Run `bf0d184a-9627-451c-98be-d868beb77b20` succeeded with exit code 0 and backend `acpx_runtime`. Its usage record names `gemini-4-neon-low`. NEU-25 is `done`, and the completion contract links to agent-authored comment `e5cd415a-ef1d-4602-9edb-19ee428fb2a0` with `NEUROS_ANTIGRAVITY_READY`. This validates one native task through the dedicated provider. Cross-provider routing is still limited to the existing Codex and Claude pool.
+
+The board recovered the skipped review wake on [NEU-24](http://localhost:33101/NEU/issues/NEU-24) once the prior lease cleared. Check run `3999d480-5176-4aa1-9ecf-36e0bd77e71d` and the existing review stage for a decision before sending another wake. This was a design review.
