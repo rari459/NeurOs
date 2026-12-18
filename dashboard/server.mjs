@@ -9,6 +9,24 @@ const PORT = Number(process.env.DASHBOARD_PORT || 33105);
 const HOST = "127.0.0.1";
 const DB_CONTAINER = process.env.NEUROS_DB_CONTAINER || "neuros-db-1";
 const PAPERCLIP_URL = process.env.PAPERCLIP_URL || "http://127.0.0.1:33101";
+// Board API key for Paperclip's authenticated HTTP API. Wakes must go through
+// POST /api/agents/:id/wakeup; direct agent_wakeup_requests inserts are never dispatched.
+function resolveBoardApiKey() {
+  const fromEnv = process.env.PAPERCLIP_BOARD_API_KEY || process.env.PAPERCLIP_API_KEY;
+  if (fromEnv && fromEnv.trim()) return fromEnv.trim();
+  const tokenFile =
+    process.env.PAPERCLIP_BOARD_TOKEN_FILE ||
+    (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "NeurOs", "board-api-token.txt") : "");
+  if (tokenFile && fs.existsSync(tokenFile)) {
+    try {
+      return fs.readFileSync(tokenFile, "utf8").trim();
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+const PAPERCLIP_API_KEY = resolveBoardApiKey();
 
 const VALID_STATUSES = new Set([
   "backlog",
@@ -54,6 +72,8 @@ function runSqlJson(sql) {
         }
       }
     );
+    // If docker exits early, fail this request instead of crashing the server on EPIPE.
+    child.stdin.on("error", () => {});
     child.stdin.write(sql);
     child.stdin.end();
   });
@@ -343,54 +363,42 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && wakeIssueMatch) {
       const issueId = wakeIssueMatch[1];
       if (!UUID_RE.test(issueId)) return sendJson(res, 400, { error: "Invalid issue ID" });
-      const sql = `
-        WITH target AS (
-          SELECT id, company_id, assignee_agent_id, identifier
-          FROM issues
-          WHERE id = ${sqlLiteral(issueId)}::uuid
-        ),
-        inserted AS (
-          INSERT INTO agent_wakeup_requests (
-            company_id,
-            agent_id,
-            source,
-            trigger_detail,
-            reason,
-            payload,
-            status,
-            requested_by_actor_type
-          )
-          SELECT
-            t.company_id,
-            t.assignee_agent_id,
-            'on_demand',
-            'manual',
-            'manual_dashboard_wake',
-            jsonb_build_object(
-              'issueId', t.id::text,
-              'taskId', t.id::text,
-              'taskKey', t.id::text,
-              '_paperclipWakeContext', jsonb_build_object(
-                'source', 'dashboard.wake',
-                'issueId', t.id::text,
-                'taskId', t.id::text,
-                'taskKey', t.id::text,
-                'wakeReason', 'manual_dashboard_wake',
-                'wakeSource', 'on_demand',
-                'wakeTriggerDetail', 'manual'
-              )
-            ),
-            'queued',
-            'user'
-          FROM target t
-          WHERE t.assignee_agent_id IS NOT NULL
-          RETURNING id, agent_id, status, requested_at
-        )
-        SELECT row_to_json(inserted)::text FROM inserted;
-      `;
-      const wakeup = await runSqlJson(sql);
-      if (!wakeup) return sendJson(res, 400, { error: "Issue has no assigned agent to wake" });
-      return sendJson(res, 201, { wakeup });
+      const target = await runSqlJson(`
+        SELECT row_to_json(t)::text FROM (
+          SELECT id, identifier, assignee_agent_id FROM issues WHERE id = ${sqlLiteral(issueId)}::uuid
+        ) t;
+      `);
+      if (!target) return sendJson(res, 404, { error: "Issue not found" });
+      if (!target.assignee_agent_id) return sendJson(res, 400, { error: "Issue has no assigned agent to wake" });
+      const apiKey = resolveBoardApiKey();
+      if (!apiKey) {
+        return sendJson(res, 503, { error: "PAPERCLIP_BOARD_API_KEY is not configured; cannot call Paperclip wakeup API" });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      let wakeRes;
+      try {
+        wakeRes = await fetch(`${PAPERCLIP_URL}/api/agents/${target.assignee_agent_id}/wakeup`, {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            source: "on_demand",
+            triggerDetail: "manual",
+            reason: "manual_dashboard_wake",
+            payload: { issueId: target.id, taskId: target.id, taskKey: target.id },
+          }),
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      const text = await wakeRes.text();
+      let wakeup;
+      try { wakeup = text ? JSON.parse(text) : null; } catch { wakeup = { raw: text.slice(0, 400) }; }
+      if (!wakeRes.ok) {
+        return sendJson(res, wakeRes.status, { error: wakeup?.error || `Paperclip wakeup failed (${wakeRes.status})` });
+      }
+      return sendJson(res, wakeRes.status === 202 ? 202 : 201, { wakeup });
     }
 
     if (req.method === "POST" && pathname === "/api/pool/toggle") {
