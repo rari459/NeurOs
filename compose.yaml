@@ -15,7 +15,7 @@ services:
       retries: 20
 
   paperclip:
-    image: ghcr.io/paperclipai/paperclip:sha-39ab339c76103f7731d7c6a9e81910985f3516a5@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c
+    image: ${NEUROS_PAPERCLIP_IMAGE:-ghcr.io/paperclipai/paperclip:sha-39ab339c76103f7731d7c6a9e81910985f3516a5@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c}
     restart: unless-stopped
     depends_on:
       db:

@@ -1,0 +1,442 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.DASHBOARD_PORT || 33105);
+const HOST = "127.0.0.1";
+const DB_CONTAINER = process.env.NEUROS_DB_CONTAINER || "neuros-db-1";
+const PAPERCLIP_URL = process.env.PAPERCLIP_URL || "http://127.0.0.1:33101";
+
+const VALID_STATUSES = new Set([
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "blocked",
+  "done",
+  "cancelled",
+]);
+const VALID_PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function runSqlJson(sql) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "docker",
+      [
+        "exec",
+        "-i",
+        DB_CONTAINER,
+        "psql",
+        "-U",
+        "paperclip",
+        "-d",
+        "paperclip",
+        "-t",
+        "-A",
+        "-v",
+        "ON_ERROR_STOP=1",
+      ],
+      { maxBuffer: 10 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          return reject(new Error(stderr?.trim() || err.message));
+        }
+        const trimmed = stdout.trim();
+        if (!trimmed) return resolve(null);
+        try {
+          resolve(JSON.parse(trimmed));
+        } catch (parseErr) {
+          reject(new Error(`Failed to parse SQL JSON: ${parseErr.message}\n${trimmed.slice(0, 400)}`));
+        }
+      }
+    );
+    child.stdin.write(sql);
+    child.stdin.end();
+  });
+}
+
+function sqlLiteral(value) {
+  if (value === null || value === undefined) return "NULL";
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+async function fetchPaperclipHealth() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(`${PAPERCLIP_URL}/api/health`, { signal: controller.signal });
+    if (!res.ok) return { ok: false, status: res.status };
+    const data = await res.json();
+    return { ok: true, ...data };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getState() {
+  const sql = `
+    SELECT json_build_object(
+      'company', (
+        SELECT row_to_json(c) FROM (
+          SELECT id, name, issue_prefix, issue_counter FROM companies LIMIT 1
+        ) c
+      ),
+      'projects', COALESCE((
+        SELECT json_agg(p ORDER BY p.name) FROM (
+          SELECT id, name FROM projects
+        ) p
+      ), '[]'::json),
+      'pool', (
+        SELECT row_to_json(pl) FROM (
+          SELECT id, plugin_key, config, revision, updated_at
+          FROM ai_connection_pools
+          ORDER BY updated_at DESC
+          LIMIT 1
+        ) pl
+      ),
+      'routerPlugin', (
+        SELECT row_to_json(rp) FROM (
+          SELECT id, plugin_key, version, status, package_path, updated_at
+          FROM plugins
+          WHERE plugin_key = 'paperclipai.plugin-ai-connection-router'
+          LIMIT 1
+        ) rp
+      ),
+      'agents', COALESCE((
+        SELECT json_agg(a ORDER BY a.name) FROM (
+          SELECT
+            id,
+            name,
+            status,
+            adapter_type,
+            adapter_config->>'model' AS model,
+            adapter_config->>'provider' AS provider,
+            adapter_config->>'acpxAgent' AS acpx_agent,
+            updated_at
+          FROM agents
+        ) a
+      ), '[]'::json),
+      'issues', COALESCE((
+        SELECT json_agg(i ORDER BY i.issue_number DESC) FROM (
+          SELECT
+            iss.id,
+            iss.identifier,
+            iss.issue_number,
+            iss.title,
+            iss.description,
+            iss.status,
+            iss.priority,
+            iss.project_id,
+            pr.name AS project_name,
+            iss.assignee_agent_id,
+            ag.name AS assignee_name,
+            iss.created_at,
+            iss.updated_at,
+            (
+              SELECT json_build_object(
+                'body', left(c.body, 280),
+                'created_at', c.created_at
+              )
+              FROM issue_comments c
+              WHERE c.issue_id = iss.id
+              ORDER BY c.created_at DESC
+              LIMIT 1
+            ) AS latest_comment,
+            (
+              SELECT json_build_object(
+                'id', r.id,
+                'status', r.status,
+                'agent_name', ra.name,
+                'started_at', r.started_at,
+                'finished_at', r.finished_at,
+                'error', left(coalesce(r.error, ''), 200),
+                'scheduled_retry_at', (
+                  SELECT w.payload->>'scheduledRetryAt'
+                  FROM agent_wakeup_requests w
+                  WHERE w.run_id = r.id
+                  ORDER BY w.created_at DESC
+                  LIMIT 1
+                )
+              )
+              FROM heartbeat_runs r
+              LEFT JOIN agents ra ON ra.id = r.agent_id
+              WHERE r.context_snapshot->>'issueId' = iss.id::text
+              ORDER BY r.created_at DESC
+              LIMIT 1
+            ) AS latest_run
+          FROM issues iss
+          LEFT JOIN projects pr ON pr.id = iss.project_id
+          LEFT JOIN agents ag ON ag.id = iss.assignee_agent_id
+        ) i
+      ), '[]'::json),
+      'runs', COALESCE((
+        SELECT json_agg(r ORDER BY r.created_at DESC) FROM (
+          SELECT
+            hr.id,
+            hr.status,
+            hr.invocation_source,
+            hr.created_at,
+            hr.started_at,
+            hr.finished_at,
+            left(coalesce(hr.error, ''), 240) AS error,
+            ag.name AS agent_name,
+            iss.identifier AS issue_identifier,
+            (
+              SELECT w.payload->>'scheduledRetryAt'
+              FROM agent_wakeup_requests w
+              WHERE w.run_id = hr.id
+              ORDER BY w.created_at DESC
+              LIMIT 1
+            ) AS scheduled_retry_at
+          FROM heartbeat_runs hr
+          LEFT JOIN agents ag ON ag.id = hr.agent_id
+          LEFT JOIN issues iss ON iss.id::text = hr.context_snapshot->>'issueId'
+          ORDER BY hr.created_at DESC
+          LIMIT 30
+        ) r
+      ), '[]'::json)
+    )::text;
+  `;
+
+  const [dbState, health] = await Promise.all([runSqlJson(sql), fetchPaperclipHealth()]);
+  return {
+    ...dbState,
+    health,
+    paperclipUrl: PAPERCLIP_URL,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+      if (raw.length > 256 * 1024) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+      }
+    });
+    req.on("end", () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  const payload = JSON.stringify(data);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(payload);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    const pathname = url.pathname;
+
+    if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
+      const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(html);
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/state") {
+      const state = await getState();
+      return sendJson(res, 200, state);
+    }
+
+    if (req.method === "POST" && pathname === "/api/issues") {
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return sendJson(res, 400, { error: "Title is required" });
+      const description = body.description ? String(body.description) : "";
+      const status = VALID_STATUSES.has(body.status) ? body.status : "todo";
+      const priority = VALID_PRIORITIES.has(body.priority) ? body.priority : "medium";
+      const projectId = body.projectId && UUID_RE.test(body.projectId) ? body.projectId : null;
+      const assigneeAgentId = body.assigneeAgentId && UUID_RE.test(body.assigneeAgentId) ? body.assigneeAgentId : null;
+
+      const sql = `
+        WITH comp AS (
+          UPDATE companies
+          SET issue_counter = issue_counter + 1, updated_at = now()
+          WHERE id = (SELECT id FROM companies LIMIT 1)
+          RETURNING id, issue_prefix, issue_counter
+        ),
+        inserted AS (
+          INSERT INTO issues (company_id, project_id, issue_number, identifier, title, description, status, priority, assignee_agent_id)
+          SELECT
+            comp.id,
+            ${projectId ? `${sqlLiteral(projectId)}::uuid` : "NULL"},
+            comp.issue_counter,
+            comp.issue_prefix || '-' || comp.issue_counter,
+            ${sqlLiteral(title)},
+            ${sqlLiteral(description)},
+            ${sqlLiteral(status)},
+            ${sqlLiteral(priority)},
+            ${assigneeAgentId ? `${sqlLiteral(assigneeAgentId)}::uuid` : "NULL"}
+          FROM comp
+          RETURNING id, identifier, title, status, priority, assignee_agent_id
+        )
+        SELECT row_to_json(inserted)::text FROM inserted;
+      `;
+      const created = await runSqlJson(sql);
+      return sendJson(res, 201, { issue: created });
+    }
+
+    const patchIssueMatch = pathname.match(/^\/api\/issues\/([0-9a-f-]+)$/i);
+    if (req.method === "PATCH" && patchIssueMatch) {
+      const issueId = patchIssueMatch[1];
+      if (!UUID_RE.test(issueId)) return sendJson(res, 400, { error: "Invalid issue ID" });
+      const body = await readBody(req);
+      const sets = [];
+      if (body.status !== undefined) {
+        if (!VALID_STATUSES.has(body.status)) return sendJson(res, 400, { error: "Invalid status" });
+        sets.push(`status = ${sqlLiteral(body.status)}`);
+      }
+      if (body.priority !== undefined) {
+        if (!VALID_PRIORITIES.has(body.priority)) return sendJson(res, 400, { error: "Invalid priority" });
+        sets.push(`priority = ${sqlLiteral(body.priority)}`);
+      }
+      if (body.assigneeAgentId !== undefined) {
+        if (body.assigneeAgentId === null || body.assigneeAgentId === "") {
+          sets.push(`assignee_agent_id = NULL`);
+        } else if (UUID_RE.test(body.assigneeAgentId)) {
+          sets.push(`assignee_agent_id = ${sqlLiteral(body.assigneeAgentId)}::uuid`);
+        } else {
+          return sendJson(res, 400, { error: "Invalid assigneeAgentId" });
+        }
+      }
+      if (sets.length === 0) return sendJson(res, 400, { error: "No valid fields to update" });
+      sets.push(`updated_at = now()`);
+
+      const sql = `
+        WITH updated AS (
+          UPDATE issues
+          SET ${sets.join(", ")}
+          WHERE id = ${sqlLiteral(issueId)}::uuid
+          RETURNING id, identifier, status, priority, assignee_agent_id, updated_at
+        )
+        SELECT row_to_json(updated)::text FROM updated;
+      `;
+      const updated = await runSqlJson(sql);
+      if (!updated) return sendJson(res, 404, { error: "Issue not found" });
+      return sendJson(res, 200, { issue: updated });
+    }
+
+    const wakeIssueMatch = pathname.match(/^\/api\/issues\/([0-9a-f-]+)\/wake$/i);
+    if (req.method === "POST" && wakeIssueMatch) {
+      const issueId = wakeIssueMatch[1];
+      if (!UUID_RE.test(issueId)) return sendJson(res, 400, { error: "Invalid issue ID" });
+      const sql = `
+        WITH target AS (
+          SELECT id, company_id, assignee_agent_id, identifier
+          FROM issues
+          WHERE id = ${sqlLiteral(issueId)}::uuid
+        ),
+        inserted AS (
+          INSERT INTO agent_wakeup_requests (
+            company_id,
+            agent_id,
+            source,
+            trigger_detail,
+            reason,
+            payload,
+            status,
+            requested_by_actor_type
+          )
+          SELECT
+            t.company_id,
+            t.assignee_agent_id,
+            'on_demand',
+            'manual',
+            'manual_dashboard_wake',
+            jsonb_build_object(
+              'issueId', t.id::text,
+              'taskId', t.id::text,
+              'taskKey', t.id::text,
+              '_paperclipWakeContext', jsonb_build_object(
+                'source', 'dashboard.wake',
+                'issueId', t.id::text,
+                'taskId', t.id::text,
+                'taskKey', t.id::text,
+                'wakeReason', 'manual_dashboard_wake',
+                'wakeSource', 'on_demand',
+                'wakeTriggerDetail', 'manual'
+              )
+            ),
+            'queued',
+            'user'
+          FROM target t
+          WHERE t.assignee_agent_id IS NOT NULL
+          RETURNING id, agent_id, status, requested_at
+        )
+        SELECT row_to_json(inserted)::text FROM inserted;
+      `;
+      const wakeup = await runSqlJson(sql);
+      if (!wakeup) return sendJson(res, 400, { error: "Issue has no assigned agent to wake" });
+      return sendJson(res, 201, { wakeup });
+    }
+
+    if (req.method === "POST" && pathname === "/api/pool/toggle") {
+      const sql = `
+        WITH updated AS (
+          UPDATE ai_connection_pools
+          SET
+            config = jsonb_set(config, '{enabled}', to_jsonb(NOT COALESCE((config->>'enabled')::boolean, false))),
+            revision = revision + 1,
+            updated_at = now()
+          WHERE id = (SELECT id FROM ai_connection_pools ORDER BY updated_at DESC LIMIT 1)
+          RETURNING id, revision, config->>'enabled' AS enabled
+        )
+        SELECT row_to_json(updated)::text FROM updated;
+      `;
+      const pool = await runSqlJson(sql);
+      return sendJson(res, 200, { pool });
+    }
+
+    const agentStatusMatch = pathname.match(/^\/api\/agents\/([0-9a-f-]+)\/status$/i);
+    if (req.method === "POST" && agentStatusMatch) {
+      const agentId = agentStatusMatch[1];
+      if (!UUID_RE.test(agentId)) return sendJson(res, 400, { error: "Invalid agent ID" });
+      const body = await readBody(req);
+      const nextStatus = body.status === "paused" ? "paused" : "idle";
+      const sql = `
+        WITH updated AS (
+          UPDATE agents
+          SET status = ${sqlLiteral(nextStatus)}, updated_at = now()
+          WHERE id = ${sqlLiteral(agentId)}::uuid
+          RETURNING id, name, status, updated_at
+        )
+        SELECT row_to_json(updated)::text FROM updated;
+      `;
+      const agent = await runSqlJson(sql);
+      if (!agent) return sendJson(res, 404, { error: "Agent not found" });
+      return sendJson(res, 200, { agent });
+    }
+
+    sendJson(res, 404, { error: "Not found" });
+  } catch (err) {
+    console.error("[dashboard error]", err);
+    sendJson(res, 500, { error: err.message || "Internal server error" });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`NeurOs Paperclip Queue Dashboard running at http://${HOST}:${PORT}`);
+});

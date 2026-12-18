@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeurOs · Paperclip Queue Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #182134;
+      --border: #253049;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --purple: #c084fc;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 15, 23, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .pill-ok { background: rgba(34,197,94,0.14); color: #4ade80; border-color: rgba(34,197,94,0.3); }
+    .pill-warn { background: rgba(245,158,11,0.14); color: #fbbf24; border-color: rgba(245,158,11,0.3); }
+    .pill-err { background: rgba(239,68,68,0.14); color: #f87171; border-color: rgba(239,68,68,0.3); }
+    .pill-info { background: rgba(56,189,248,0.14); color: #38bdf8; border-color: rgba(56,189,248,0.3); }
+    .pill-purple { background: rgba(192,132,252,0.14); color: #d8b4fe; border-color: rgba(192,132,252,0.3); }
+    .pill-muted { background: rgba(139,155,180,0.12); color: var(--muted); border-color: rgba(139,155,180,0.22); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button, select, input, textarea {
+      font: inherit;
+      color: var(--text);
+    }
+    .btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); background: #1e2942; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+    main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+
+    .top-panels {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1000px) {
+      .top-panels { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .card-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .card-body { padding: 14px 16px; }
+
+    .pool-chain {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .pool-member {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+    .pool-member .provider { font-weight: 600; display: block; }
+    .pool-member .model { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .arrow { color: var(--muted); font-weight: 700; }
+    .pool-meta {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .agent-list { display: flex; flex-direction: column; gap: 8px; }
+    .agent-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+    .agent-info { display: flex; flex-direction: column; }
+    .agent-sub { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .search-input {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 13px;
+      min-width: 220px;
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: rgba(24,33,52,0.5); }
+    tr:hover td { background: rgba(99,102,241,0.04); }
+    .issue-id { font-weight: 700; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
+    .issue-title { font-weight: 500; }
+    .issue-sub { font-size: 12px; color: var(--muted); margin-top: 3px; max-width: 520px; }
+    .retry-note { font-size: 11px; color: #fbbf24; margin-top: 4px; }
+
+    select.inline-select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 7px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .row-actions { display: flex; gap: 6px; white-space: nowrap; }
+
+    .runs-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; }
+    .run-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .run-err { color: #fca5a5; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 500px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+    .field label { color: var(--muted); font-size: 12px; }
+    .field input, .field textarea, .field select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+    }
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+      z-index: 60;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>NeurOs · Paperclip Queue</h1>
+      <span id="healthBadge" class="pill pill-muted"><span class="dot"></span>Connecting…</span>
+      <span id="lastUpdated" style="font-size:12px;color:var(--muted)"></span>
+    </div>
+    <div class="header-actions">
+      <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+        <input type="checkbox" id="autoRefresh" checked /> Auto-refresh (5s)
+      </label>
+      <button class="btn" id="refreshBtn">↻ Refresh</button>
+      <a class="btn" href="http://localhost:33101" target="_blank" rel="noreferrer">Open Paperclip ↗</a>
+      <button class="btn btn-primary" id="newTaskBtn">+ New Task</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <section class="top-panels">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>AI Connection Pool</span>
+            <span id="poolBadge" class="pill pill-muted">Loading…</span>
+          </div>
+          <button class="btn btn-sm" id="togglePoolBtn">Toggle Pool</button>
+        </div>
+        <div class="card-body" id="poolBody"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Agents</div>
+          <span style="font-size:12px;color:var(--muted)">Live runtime status</span>
+        </div>
+        <div class="card-body">
+          <div class="agent-list" id="agentList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div class="toolbar" style="width:100%">
+          <div class="tabs" id="filterTabs"></div>
+          <input class="search-input" id="searchInput" placeholder="Filter by NEU-ID, title, or agent…" />
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Task &amp; Latest Activity</th>
+              <th>Status</th>
+              <th>Assignee</th>
+              <th>Updated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="issuesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title">Recent Runs &amp; Quota Retries</div>
+        <span style="font-size:12px;color:var(--muted)">Latest 30 heartbeat runs</span>
+      </div>
+      <div class="card-body">
+        <div class="runs-list" id="runsList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="newTaskModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 style="font-size:16px;">Create Paperclip Task</h2>
+        <button class="btn btn-sm" id="closeModalBtn">✕</button>
+      </div>
+      <div class="field">
+        <label>Title</label>
+        <input id="taskTitle" placeholder="e.g. Test Antigravity circular pool routing" />
+      </div>
+      <div class="field">
+        <label>Description</label>
+        <textarea id="taskDesc" rows="3" placeholder="Acceptance criteria or instructions…"></textarea>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Project</label>
+          <select id="taskProject"></select>
+        </div>
+        <div class="field">
+          <label>Assignee</label>
+          <select id="taskAssignee"></select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Initial Status</label>
+          <select id="taskStatus">
+            <option value="todo" selected>todo</option>
+            <option value="backlog">backlog</option>
+            <option value="in_progress">in_progress</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Priority</label>
+          <select id="taskPriority">
+            <option value="high">high</option>
+            <option value="medium" selected>medium</option>
+            <option value="low">low</option>
+            <option value="urgent">urgent</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button class="btn" id="cancelModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="createTaskSubmit">Create Task</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let state = null;
+    let activeFilter = "active";
+    let searchQuery = "";
+    let refreshTimer = null;
+
+    const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
+    const FILTERS = [
+      { id: "active", label: "Active & Blocked" },
+      { id: "all", label: "All" },
+      { id: "in_progress", label: "In Progress" },
+      { id: "in_review", label: "In Review" },
+      { id: "blocked", label: "Blocked" },
+      { id: "backlog", label: "Backlog / Todo" },
+      { id: "done", label: "Done" },
+    ];
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function pillClassForRun(status) {
+      if (status === "succeeded") return "pill-ok";
+      if (status === "running" || status === "queued") return "pill-info";
+      if (status === "scheduled_retry") return "pill-warn";
+      if (status === "failed" || status === "timed_out") return "pill-err";
+      return "pill-muted";
+    }
+
+    function pillClassForAgent(status) {
+      if (status === "running") return "pill-info";
+      if (status === "idle") return "pill-ok";
+      if (status === "paused") return "pill-warn";
+      return "pill-err";
+    }
+
+    function providerDisplay(m) {
+      const p = m.binding?.provider;
+      if (p === "google") return "Antigravity (Google)";
+      if (p === "openai") return "Codex (OpenAI)";
+      if (p === "anthropic") return "Claude (Anthropic)";
+      return p || "Unknown";
+    }
+
+    function render() {
+      if (!state) return;
+
+      const healthBadge = document.getElementById("healthBadge");
+      if (state.health?.ok) {
+        healthBadge.className = "pill pill-ok";
+        healthBadge.innerHTML = `<span class="dot"></span>Paperclip 33101 · Ready`;
+      } else {
+        healthBadge.className = "pill pill-err";
+        healthBadge.innerHTML = `<span class="dot"></span>Paperclip Offline`;
+      }
+      document.getElementById("lastUpdated").textContent = `Updated ${fmtTime(state.fetchedAt)}`;
+
+      const issues = state.issues || [];
+      const activeCount = issues.filter(i => ["in_progress", "in_review", "todo"].includes(i.status)).length;
+      const blockedCount = issues.filter(i => i.status === "blocked").length;
+      const retryCount = (state.runs || []).filter(r => r.status === "scheduled_retry").length;
+      const doneCount = issues.filter(i => i.status === "done").length;
+
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi"><div class="kpi-label">Total Issues</div><div class="kpi-value">${issues.length}</div></div>
+        <div class="kpi"><div class="kpi-label">Active / Review</div><div class="kpi-value" style="color:var(--blue)">${activeCount}</div></div>
+        <div class="kpi"><div class="kpi-label">Blocked</div><div class="kpi-value" style="color:var(--red)">${blockedCount}</div></div>
+        <div class="kpi"><div class="kpi-label">Scheduled Retries</div><div class="kpi-value" style="color:var(--amber)">${retryCount}</div></div>
+        <div class="kpi"><div class="kpi-label">Completed</div><div class="kpi-value" style="color:var(--green)">${doneCount}</div></div>
+      `;
+
+      // Pool
+      const pool = state.pool;
+      const cfg = pool?.config || {};
+      const poolBadge = document.getElementById("poolBadge");
+      poolBadge.className = cfg.enabled ? "pill pill-ok" : "pill pill-warn";
+      poolBadge.textContent = cfg.enabled ? `Enabled · rev ${pool.revision}` : `Disabled · rev ${pool?.revision ?? 0}`;
+
+      const members = cfg.members || [];
+      const chainHtml = members.map((m, idx) => `
+        <div class="pool-member">
+          <span class="provider">${idx + 1}. ${esc(providerDisplay(m))}</span>
+          <span class="model">${esc(m.profile?.model || "")}</span>
+        </div>
+        ${idx < members.length - 1 ? '<span class="arrow">→</span>' : '<span class="arrow">↻</span>'}
+      `).join("");
+
+      document.getElementById("poolBody").innerHTML = `
+        <div style="font-weight:600;font-size:14px;">${esc(cfg.name || "No pool configured")}</div>
+        <div class="pool-chain">${chainHtml || '<span style="color:var(--muted)">No pool members</span>'}</div>
+        <div class="pool-meta">
+          <span>Mode: <strong>${esc(cfg.mode || "—")}</strong></span>
+          <span>Threshold: <strong>${esc(cfg.thresholdPercent ?? "—")}%</strong></span>
+          <span>Router: <code>${esc(state.routerPlugin?.package_path || "—")}</code> (${esc(state.routerPlugin?.status || "—")})</span>
+        </div>
+      `;
+
+      // Agents
+      const agents = state.agents || [];
+      document.getElementById("agentList").innerHTML = agents.map(a => `
+        <div class="agent-row">
+          <div class="agent-info">
+            <span style="font-weight:600">${esc(a.name)}</span>
+            <span class="agent-sub">${esc(a.adapter_type)}${a.model ? ` · ${esc(a.model)}` : ""}${a.acpx_agent ? ` (${esc(a.acpx_agent)})` : ""}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="pill ${pillClassForAgent(a.status)}">${esc(a.status)}</span>
+            <button class="btn btn-sm" onclick="toggleAgent('${a.id}', '${a.status === "paused" ? "idle" : "paused"}')">
+              ${a.status === "paused" ? "Resume" : "Pause"}
+            </button>
+          </div>
+        </div>
+      `).join("");
+
+      // Filter tabs
+      document.getElementById("filterTabs").innerHTML = FILTERS.map(f => `
+        <button class="tab ${activeFilter === f.id ? "active" : ""}" onclick="setFilter('${f.id}')">${f.label}</button>
+      `).join("");
+
+      // Filtered issues
+      const q = searchQuery.toLowerCase();
+      const filtered = issues.filter(i => {
+        if (activeFilter === "active" && !["in_progress", "in_review", "blocked", "todo"].includes(i.status)) return false;
+        if (activeFilter === "in_progress" && i.status !== "in_progress") return false;
+        if (activeFilter === "in_review" && i.status !== "in_review") return false;
+        if (activeFilter === "blocked" && i.status !== "blocked") return false;
+        if (activeFilter === "backlog" && !["backlog", "todo"].includes(i.status)) return false;
+        if (activeFilter === "done" && i.status !== "done") return false;
+        if (q) {
+          const hay = `${i.identifier} ${i.title} ${i.assignee_name || ""} ${i.project_name || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const agentOptions = (selectedId) => [
+        `<option value="">Unassigned</option>`,
+        ...agents.map(a => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${esc(a.name)}</option>`)
+      ].join("");
+
+      document.getElementById("issuesBody").innerHTML = filtered.map(i => {
+        const commentPreview = i.latest_comment?.body ? i.latest_comment.body.replace(/\s+/g, " ").slice(0, 140) : "";
+        const retryAt = i.latest_run?.scheduled_retry_at;
+        const runStatus = i.latest_run?.status;
+        return `
+          <tr>
+            <td class="issue-id">
+              <a href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">${esc(i.identifier)}</a>
+            </td>
+            <td>
+              <div class="issue-title">${esc(i.title)}</div>
+              ${commentPreview ? `<div class="issue-sub">${esc(commentPreview)}</div>` : ""}
+              ${runStatus === "scheduled_retry" ? `<div class="retry-note">⏱ Scheduled retry${retryAt ? ` at ${fmtTime(retryAt)}` : ""}</div>` : ""}
+              ${i.latest_run?.error && runStatus === "failed" ? `<div class="run-err">${esc(i.latest_run.error)}</div>` : ""}
+            </td>
+            <td>
+              <select class="inline-select" onchange="updateIssue('${i.id}', { status: this.value })">
+                ${STATUSES.map(s => `<option value="${s}" ${s === i.status ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </td>
+            <td>
+              <select class="inline-select" onchange="updateIssue('${i.id}', { assigneeAgentId: this.value })">
+                ${agentOptions(i.assignee_agent_id)}
+              </select>
+            </td>
+            <td style="white-space:nowrap;color:var(--muted);font-size:12px;">${fmtTime(i.updated_at)}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm" ${!i.assignee_agent_id ? "disabled style='opacity:0.4;cursor:not-allowed'" : ""} onclick="wakeIssue('${i.id}', '${esc(i.identifier)}')">Wake</button>
+              <a class="btn btn-sm" href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">Open ↗</a>
+            </td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">No tasks match this filter.</td></tr>`;
+
+      // Runs
+      const runs = state.runs || [];
+      document.getElementById("runsList").innerHTML = runs.map(r => `
+        <div class="run-item">
+          <div>
+            <span class="pill ${pillClassForRun(r.status)}">${esc(r.status)}</span>
+            <strong style="margin-left:8px;">${esc(r.agent_name || "Unknown")}</strong>
+            ${r.issue_identifier ? `<span style="margin-left:6px;color:var(--blue);font-family:monospace;">${esc(r.issue_identifier)}</span>` : ""}
+            <span style="margin-left:6px;color:var(--muted);">(${esc(r.invocation_source)})</span>
+            ${r.scheduled_retry_at ? `<div class="retry-note">Next retry: ${fmtTime(r.scheduled_retry_at)}</div>` : ""}
+            ${r.error ? `<div class="run-err">${esc(r.error)}</div>` : ""}
+          </div>
+          <div style="color:var(--muted);white-space:nowrap;">${fmtTime(r.started_at || r.created_at)}</div>
+        </div>
+      `).join("");
+
+      // Populate modal selects once
+      const projSel = document.getElementById("taskProject");
+      if (projSel.options.length === 0 && state.projects) {
+        projSel.innerHTML = state.projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+      }
+      const assSel = document.getElementById("taskAssignee");
+      if (assSel.options.length === 0 && agents.length) {
+        assSel.innerHTML = agentOptions(agents.find(a => a.name.includes("Pool"))?.id || "");
+      }
+    }
+
+    async function loadState() {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        state = await res.json();
+        render();
+      } catch (err) {
+        showToast(`Failed to refresh: ${err.message}`);
+      }
+    }
+
+    window.setFilter = (f) => { activeFilter = f; render(); };
+
+    window.updateIssue = async (id, patch) => {
+      try {
+        const res = await fetch(`/api/issues/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Update failed");
+        showToast(`Updated ${data.issue.identifier}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    window.wakeIssue = async (id, identifier) => {
+      try {
+        const res = await fetch(`/api/issues/${id}/wake`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Wake failed");
+        showToast(`Queued agent wake for ${identifier}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    window.toggleAgent = async (id, nextStatus) => {
+      try {
+        const res = await fetch(`/api/agents/${id}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed");
+        showToast(`${data.agent.name} is now ${data.agent.status}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    document.getElementById("togglePoolBtn").onclick = async () => {
+      try {
+        const res = await fetch("/api/pool/toggle", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Toggle failed");
+        showToast(`Pool is now ${data.pool.enabled === "true" ? "enabled" : "disabled"} (rev ${data.pool.revision})`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    document.getElementById("refreshBtn").onclick = loadState;
+    document.getElementById("searchInput").oninput = (e) => { searchQuery = e.target.value; render(); };
+
+    const modal = document.getElementById("newTaskModal");
+    document.getElementById("newTaskBtn").onclick = () => modal.classList.add("open");
+    document.getElementById("closeModalBtn").onclick = () => modal.classList.remove("open");
+    document.getElementById("cancelModalBtn").onclick = () => modal.classList.remove("open");
+    document.getElementById("createTaskSubmit").onclick = async () => {
+      const title = document.getElementById("taskTitle").value.trim();
+      if (!title) return showToast("Please enter a task title");
+      try {
+        const res = await fetch("/api/issues", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            description: document.getElementById("taskDesc").value.trim(),
+            projectId: document.getElementById("taskProject").value,
+            assigneeAgentId: document.getElementById("taskAssignee").value || null,
+            status: document.getElementById("taskStatus").value,
+            priority: document.getElementById("taskPriority").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Create failed");
+        document.getElementById("taskTitle").value = "";
+        document.getElementById("taskDesc").value = "";
+        modal.classList.remove("open");
+        showToast(`Created ${data.issue.identifier}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    function syncAutoRefresh() {
+      if (refreshTimer) clearInterval(refreshTimer);
+      if (document.getElementById("autoRefresh").checked) {
+        refreshTimer = setInterval(loadState, 5000);
+      }
+    }
+    document.getElementById("autoRefresh").onchange = syncAutoRefresh;
+
+    loadState();
+    syncAutoRefresh();
+  </script>
+</body>
+</html>
