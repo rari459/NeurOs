@@ -1,6 +1,6 @@
 # Current milestone
 
-M0 is in progress. The owner authorized implementation and requested ongoing GitHub checkpoints on December 17, 2026. Pause custom development if no meaningful external report has run end to end by December 31, 2026.
+M0 is verified on Linux. M1 is awaiting independent review. The owner authorized implementation and requested ongoing GitHub checkpoints on December 17, 2026. Pause custom development if no meaningful external report has run end to end by December 31, 2026.
 
 - DEV-000 completed the [pinned source assessment](docs/gap-analysis.md). Local behavioral tests are tracked under DEV-001 and DEV-003.
 - DEV-001 is in progress. PostgreSQL 17.12 returned the test marker `neuros-m0` from the named volume after a Docker container restart. The loopback smoke DB uses trust authentication. The retained Compose profile uses password authentication and internal database networking.
@@ -20,8 +20,11 @@ Linux board provisioning completed. The existing NeurOs company now has a develo
 
 ## Next bounded action
 
-Use the authenticated Linux Compose instance to isolate the Windows symlink failure. DEV-003 is assigned as Linux Paperclip issue NEU-3 (20535930-e37d-474b-b425-08b47ba754c1). The native policy has one Codex review stage. Watch for Claude submission, automatic reviewer wake and an exact-SHA verdict before advancing. The isolated pilot checkout is on the persistent Linux volume at /paperclip/neuros/review-pilot. Run the DEV-001 marker task and check that the task comment and terminal status persist. Verify each provider through Paperclip before relying on the review loop. The successful host Claude run remains useful evidence. Both adapters must pass on the chosen pilot instance before starting [the native review pilot](docs/flywheel-pilot.md).
+DEV-003 is [Linux Paperclip NEU-3](http://localhost:33101/NEU/issues/NEU-3) (20535930-e37d-474b-b425-08b47ba754c1). Claude committed the readiness CLI at ede8bc2948fd0cc435c3d4c04f0c38d79aa1c24a and submitted it through Paperclip. Paperclip switched the task to in_review and woke the assigned Codex reviewer automatically. The initial Claude run hit its turn budget; Paperclip continued and the commit was submitted. The exact commit is published in [draft PR #2](https://github.com/rari459/NeurOs/pull/2).
 
+Validation passed independently of the agents' run exit codes. All 11 Node tests passed, git diff --check passed, and a live container check returned ready at the pinned upstream build. Independent Codex review is still pending. Runs c0ed39bb-2755-4a75-b528-acbda337e078 and f9c5cb71-6970-46f2-b91a-8e2030a08c4d failed with provider_quota. The review policy has no decision and zero changes-requested cycles. Paperclip owns recovery and has one scheduled retry d016b186-9b41-47eb-aa10-d3444a3fd295 at 2026-12-19 10:05 UTC (2:05 a.m. Pacific). Check that run and require an exact-SHA verdict. If quota rejection repeats, surface the blocker and stop the pilot retries.
+
+DEV-010 has a read-only backlog issue NEU-4 (4bb0fa91-500e-4fac-809f-5099b82348e6) using committed public Trading Council strategy research at 83940b5c067e0d5350f4dff941ec69f717eb7767. It is unassigned pending the pilot verdict. The report excludes brokerage tools, account records and production writes.
 ## After M0
 
 - DEV-003 / M1: real code change with deterministic checks, independent native review, revision wake when needed, and duplicate/stale/interruption evidence. See the verification sequence in the baseline guide.
