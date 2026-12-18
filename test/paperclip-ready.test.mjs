@@ -121,6 +121,21 @@ test('usage errors exit 2', async () => {
   }
 });
 
+test('credential-bearing input is never echoed', async () => {
+  const marker = 'FAKE_MARKER_7f3a';
+  for (const args of [
+    ['--base-url', `http://user:${marker}@localhost:bad`],
+    ['--base-url', `http://user:${marker}@127.0.0.1`],
+    ['--base-url', `not a url ${marker}`],
+    [`--base-url=http://user:${marker}@127.0.0.1`],
+    [`http://user:${marker}@127.0.0.1`],
+  ]) {
+    const r = await run(...args);
+    assert.equal(r.status, 2, 'case ' + args.length);
+    assert.ok(!r.stdout.includes(marker) && !r.stderr.includes(marker), 'marker leaked');
+  }
+});
+
 test('compose pin parsing', () => {
   assert.match(PIN, /^[0-9a-f]{40}$/);
   assert.throws(() => composePin('image: postgres'), /found 0/);

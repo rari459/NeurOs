@@ -53,14 +53,16 @@ export function parseArgs(argv) {
       case '--expect-commit': opts.expectCommit = value().toLowerCase(); break;
       case '--no-commit-check': opts.commitCheck = false; break;
       case '-h': case '--help': opts.help = true; break;
-      default: throw new UsageError(`unknown argument: ${arg}`);
+      // Echo only the option name: a value (e.g. --base-url=<url>) may hold secrets.
+      default: throw new UsageError(arg.startsWith('-') ? `unknown option: ${arg.split('=')[0]}` : 'unexpected positional argument');
     }
   }
   let url;
   try {
     url = new URL(opts.baseUrl);
   } catch {
-    throw new UsageError(`invalid --base-url: ${opts.baseUrl}`);
+    // Never echo the raw input: an unparseable URL may still carry credentials.
+    throw new UsageError('invalid --base-url: not a valid absolute URL');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new UsageError('--base-url must use http or https');
   if (url.username || url.password) throw new UsageError('--base-url must not contain credentials');
