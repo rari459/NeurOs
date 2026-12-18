@@ -39,6 +39,15 @@ Invoke-RestMethod http://localhost:33101/api/health
 
 Follow the [pinned upstream first-admin instructions](https://github.com/paperclipai/paperclip/blob/39ab339c76103f7731d7c6a9e81910985f3516a5/doc/DOCKER.md) to finish authenticated setup. Keep bootstrap invites private. The initial image pull includes multiple gigabytes of layers.
 
+On a fresh authenticated/private deployment, open the local Paperclip URL, sign in and select **Claim this instance**. For Codex device login, run the CLI as the same Linux user as the Paperclip server. The published image starts the server as `node`, while a plain `docker exec` defaults to root. The service user's home is on the persistent Paperclip volume.
+
+```powershell
+docker compose --env-file $pcSecrets exec --user node paperclip codex login --device-auth
+docker compose --env-file $pcSecrets exec --user node paperclip codex login status
+```
+
+After login, verify the actual adapter with its marker task. Keep device codes and authentication files outside Git.
+
 ## Verification order
 
 1. Record Paperclip version, health, database mode and CLI login statuses without exposing identities or credentials.
