@@ -48,6 +48,12 @@ docker compose --env-file $pcSecrets exec --user node paperclip codex login stat
 
 After login, verify the actual adapter with its marker task. Keep device codes and authentication files outside Git.
 
+## Experimental connection pool
+
+The Linux instance has `enableAiConnectionRouters` enabled. The reference router from [Paperclip PR #21097](https://github.com/paperclipai/paperclip/pull/21097) is installed from the contributor's source at commit `8084c639f4797ee6c887ffb0605f57f63bf31f59`. The PR was closed without merging and the package is unpublished. The pilot build uses the SDK, esbuild and Vitest from the pinned Paperclip image. All 52 router policy and worker tests passed. Paperclip registered `paperclipai.plugin-ai-connection-router` v0.1.0 as ready from `/paperclip/neuros/router-8084c639` on the persistent volume. The plugin receives authorized routing candidates and its own state, with no account credentials passed to the routing hook.
+
+Pool membership requires saved [OpenAI](https://docs.paperclip.ing/connectors/openai/) and [Anthropic](https://docs.paperclip.ing/connectors/anthropic/) connections. Sign into each through Paperclip's Plugins catalog using subscription authentication. Local CLI sign-ins are separate and remain usable by the existing dedicated agents. Once the saved accounts are available, create an isolated usage-aware pool and test with a separate agent. Verify selection for distinct new tasks and pin preservation on a follow-up before using the pool for project work.
+
 ## Verification order
 
 1. Record Paperclip version, health, database mode and CLI login statuses without exposing identities or credentials.
