@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
     environment:
       POSTGRES_USER: paperclip
       POSTGRES_DB: paperclip
@@ -15,6 +16,7 @@ services:
 
   paperclip:
     image: ghcr.io/paperclipai/paperclip:sha-39ab339c76103f7731d7c6a9e81910985f3516a5@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
