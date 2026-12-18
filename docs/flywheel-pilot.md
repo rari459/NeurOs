@@ -32,3 +32,14 @@ Cap the pilot at two reviews. If the second review still fails or an action has 
 ## Evidence
 
 Record issue and run IDs, state transitions, wake timing, exact commit SHAs, test evidence, and separate execution, validation and review verdicts. Check stale and duplicate submissions plus recovery after interruption. A completed run with a missing artifact or failing check cannot count as an accepted result. Record which behavior was observed and which remains untested.
+
+## Recovering from a provider quota hold
+
+The owner reports a five-hour quota window for these Claude and Codex accounts. Use it as an estimate for when to check availability. Provider messages can also describe other limits. Keep explicit provider reset timestamps and avoid launching runs while capacity is exhausted.
+
+The pinned Paperclip version interprets a time-only reset such as `try again at 10:05 AM` with no time zone as UTC. A new rejection at or just after that interpreted clock time can roll the next retry forward by a full day. Compare the recorded retry with the first quota error and the owner's expected reset window.
+
+1. Confirm capacity has returned with one small, read-only model call under the same runtime account. If it is still limited, keep the task held.
+2. Inspect the issue's active run. If the work is running or queued, wait for that run. If the issue has a scheduled retry, use Paperclip's normal Retry action once.
+3. If the promoted run is immediately cancelled with `provider_limit_wait` before provider work starts, verify the replacement run is still `scheduled_retry` and the same issue, assignee and review stage own it. Cancel only that parked run through `POST /api/heartbeat-runs/{runId}/cancel`. For an exact retry, call `POST /api/agents/{agentId}/wakeup` with `reason: "retry_failed_run"`, the failed review run's `failedRunId`, and a stable idempotency key. The source run carries the review context.
+4. Inspect the resumed run and task verdict. If another provider limit is reported, stop manual retries and record the blocker. Keep Paperclip as the recovery owner.
