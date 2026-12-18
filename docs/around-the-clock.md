@@ -26,3 +26,9 @@ The Compose containers now use `unless-stopped`. A PostgreSQL custom-format back
 NEU-17 and NEU-18 have submitted results for independent review. The Claude implementer now has a 12-turn, 180-second cap for development tasks after the previous six-turn setting repeatedly interrupted the NEU-17 analysis. NEU-23 initially stopped on missing pinned source. The board staged the requested server, shared types, DB schema, migrations and tests from the exact upstream Git commit and returned the isolated candidate to Codex. No runtime changes from either candidate have been deployed.
 
 The owner requested monitored production operation with writes. Define the production write destinations and approval boundaries before activating them. Paperclip task, checkpoint and artifact writes already work. Repository publication and live brokerage actions are separate scopes. The Trading Council routine remains paused while NEU-23 addresses its review gate. NEU-21 is assigned to Claude, with Codex as reviewer, to specify and verify the monitoring path. Keep alert delivery in a test sink until a real destination is approved.
+
+## Hourly local maintenance
+
+Run `pwsh -NoProfile -File scripts/hourly-maintenance.ps1` on the local NeurOs checkout. It uses a read-only Paperclip lookup and at most one 30-second CLI probe per provider whose local agent has a quota-held task. It reports availability and leaves Paperclip's queued retries unchanged. The probe uses the same Linux service user as the dedicated Claude and Codex agents. It does not probe separately managed pool accounts.
+
+The same command checks the existing `codex/paperclip-baseline` branch and pushes its committed work to the verified NeurOs GitHub origin only when the update is a fast-forward. Working files, other branches and agent workspaces are outside the sync. Use `-Quota` or `-Sync` to run only one part. The hourly check requires the local Codex scheduler and the Docker host to be running.
