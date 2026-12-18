@@ -12,10 +12,10 @@ index 9fbd89c3..dbaea7d8 100644
      effort: z.string().trim().min(1).max(32).optional(),
    }).strict(),
 diff --git a/server/src/__tests__/ai-connection-router.test.ts b/server/src/__tests__/ai-connection-router.test.ts
-index 6f6ca01f..c91f4338 100644
+index 6f6ca01f..97556dd1 100644
 --- a/server/src/__tests__/ai-connection-router.test.ts
 +++ b/server/src/__tests__/ai-connection-router.test.ts
-@@ -555,6 +555,78 @@ describe("durable, authorized connection routing", () => {
+@@ -555,6 +555,81 @@ describe("durable, authorized connection routing", () => {
        const [secret] = await db.select().from(companySecrets).where(and(eq(companySecrets.companyId, companyId), eq(companySecrets.id, ref.secretId))); expect(secret!.aiSessionEpoch).toBeGreaterThan(0);
      } finally { await first.cleanup(); }
    });
@@ -78,7 +78,10 @@ index 6f6ca01f..c91f4338 100644
 +      id: randomUUID(), companyId, agentId, invocationSource: "on_demand", status: "failed",
 +      startedAt: observedAt, finishedAt: observedAt, errorCode: "native_provider_usage_limit",
 +      contextSnapshot: { aiConnection: { grantId: antigravity.binding.grantId } },
-+      resultJson: { retryNotBefore: reset },
++      resultJson: { providerFailure: {
++        schema: "paperclip.provider-failure.v1", provider: "antigravity", category: "quota_exhausted",
++        phase: "turn", retryability: "requires_action", message: "Check billing and usage.",
++      } },
 +    });
 +    proposal.mockImplementationOnce((_plugin, _method, request) => {
 +      const google = request.candidates.find(candidate => candidate.member.id === antigravity.id);
@@ -113,7 +116,7 @@ index 0248424f..8bcec82b 100644
            try { poolMemberRuntimeConfig({ ...member, profile: { ...member.profile, model: model.id } }, type); catalog.set(model.id, model); } catch { /* Only qualified profiles belong in the pool catalog. */ }
          }
 diff --git a/server/src/services/ai-connection-router.ts b/server/src/services/ai-connection-router.ts
-index 61bfdac9..413cc0d2 100644
+index 61bfdac9..ddc91ba9 100644
 --- a/server/src/services/ai-connection-router.ts
 +++ b/server/src/services/ai-connection-router.ts
 @@ -9,6 +9,7 @@ import { models as grokModels, grokLocalReasoningEffortsForModel } from "@paperc
@@ -162,7 +165,7 @@ index 61bfdac9..413cc0d2 100644
      if (!isAiConnectionCompatible(member.binding, adapterType, config.model, config.provider, config.acpxAgent)) throw unprocessable("Pool member is incompatible with this harness");
      if (adapterType === "paperclip_runner") {
        const resolved = resolvePaperclipRunnerProviderProfile(config);
-@@ -205,6 +222,27 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+@@ -205,6 +222,28 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
      } finally { if (timer) clearTimeout(timer); }
    }
  
@@ -173,7 +176,8 @@ index 61bfdac9..413cc0d2 100644
 +    const { grantId, connectionId, method } = member.binding;
 +    const cooldown = await agentProviderLimitCooldown(db, {
 +      companyId, agentId, credential: { kind: "grants", grantIds: [grantId] }, now,
-+    });
++      holdActionRequiredForRouting: true,
++    }).catch(() => undefined);
 +    if (!cooldown) return undefined;
 +    return {
 +      connectionId, grantId, provider: "google", method, status: "ok", checkedAt: now.toISOString(),
@@ -190,7 +194,7 @@ index 61bfdac9..413cc0d2 100644
    async function resolve(input: { companyId: string; poolId: string; agentId: string; userId: string | null; adapterType: string; taskKey: string; overrides?: Record<string, unknown>; existingGrantId?: string; requireExisting?: boolean; persisted?: AiConnectionRouterSelection }) {
      const pinWhere = and(eq(aiConnectionTaskPins.companyId, input.companyId), eq(aiConnectionTaskPins.poolId, input.poolId), eq(aiConnectionTaskPins.agentId, input.agentId), eq(aiConnectionTaskPins.taskKey, input.taskKey));
      const validateSelection = async (selection: AiConnectionRouterSelection, client = db) => aiConnectionService(client).select({ companyId: input.companyId, agentId: input.agentId, userId: input.userId, adapterType: input.adapterType, binding: selection.binding, model: selection.runtimeConfig.model, runnerProvider: selection.runtimeConfig.provider, acpxAgent: selection.runtimeConfig.acpxAgent });
-@@ -214,6 +252,12 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+@@ -214,6 +253,12 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
        // Uninstall can remove the virtual connection. Server-owned native recovery
        // evidence still authorizes the original concrete selection, never a new one.
        if (pin && (pin.selection.memberId !== input.persisted.memberId || JSON.stringify(pin.selection.binding) !== JSON.stringify(input.persisted.binding))) throw unprocessable("Persisted pool allocation is inconsistent");
@@ -203,21 +207,56 @@ index 61bfdac9..413cc0d2 100644
        await validateSelection(input.persisted);
        return input.persisted;
      }
-@@ -248,7 +292,13 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+@@ -246,9 +291,15 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+         if (!existing) throw unprocessable("Reset this task session before adopting the connection pool");
+         candidates.splice(0, candidates.length, existing);
        }
-       if (pool.mode === "usage_aware" && input.userId) {
+-      if (pool.mode === "usage_aware" && input.userId) {
++      if (pool.mode === "usage_aware") {
          // At most four provider calls at once; the shared deadline bounds the whole pool.
 -        for (let i = 0; i < candidates.length && Date.now() < deadline; i += 4) await Promise.all(candidates.slice(i, i + 4).map(async (candidate) => { candidate.usage = await probe(candidate.member, input.companyId, input.userId!, deadline); }));
 +        for (let i = 0; i < candidates.length && Date.now() < deadline; i += 4) {
 +          await Promise.all(candidates.slice(i, i + 4).map(async (candidate) => {
 +            candidate.usage = candidate.member.binding.provider === "google"
 +              ? await antigravityUsage(candidate.member, input.companyId, input.agentId)
-+              : await probe(candidate.member, input.companyId, input.userId!, deadline);
++              : input.userId ? await probe(candidate.member, input.companyId, input.userId, deadline) : undefined;
 +          }));
 +        }
        }
        const authorizedPool = { ...pool, members: candidates.map((candidate) => candidate.member) };
        const result = await workerManager.call(plugin.id, "routeAiConnection", { companyId: input.companyId, pool: authorizedPool, memberOrder: pool.members.map((member) => member.id), agentId: input.agentId, taskKey: input.taskKey, lastMemberId: cursor.lastMemberId, cursorVersion: cursor.version, ...(pin ? { pinnedMemberId: pin.member.id } : {}), candidates, now: new Date().toISOString() }, 5000);
+diff --git a/server/src/services/native-runtime/native-startup-retry.ts b/server/src/services/native-runtime/native-startup-retry.ts
+index a7283c63..252d572f 100644
+--- a/server/src/services/native-runtime/native-startup-retry.ts
++++ b/server/src/services/native-runtime/native-startup-retry.ts
+@@ -161,6 +161,9 @@ export async function agentProviderLimitCooldown(db: Db, input: {
+   credential: ProviderLimitCredential;
+   /** The quota scope being checked (see PROVIDER_QUOTA_SCOPE_CONTEXT_KEY); null or absent is the default quota. */
+   quotaScope?: string | null;
++  /** An account needing action may be skipped for a bounded interval when
++   * choosing a new provider, even though the failed run cannot auto-resume. */
++  holdActionRequiredForRouting?: boolean;
+   now: Date;
+ }): Promise<AgentProviderLimitCooldown | null> {
+   if (isProviderQuotaActionRequired({ resultJson: { providerFailure: input.failure } }, input.now)) return null;
+@@ -207,7 +210,16 @@ export async function agentProviderLimitCooldown(db: Db, input: {
+     if (row.status === "succeeded") break;
+     const failure = readProviderFailure(row.providerFailure);
+     // A newer billing refusal supersedes an older estimate or reported reset.
+-    if (isProviderQuotaActionRequired({ resultJson: { providerFailure: failure } }, row.observedAt)) break;
++    if (isProviderQuotaActionRequired({ resultJson: { providerFailure: failure } }, row.observedAt)) {
++      if (input.holdActionRequiredForRouting && !latest) {
++        latest = {
++          resetAt: row.observedAt.getTime() + PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS,
++          resetReported: false, category: "quota_exhausted", sourceRunId: row.id,
++          grantId: recordedGrantId(row.contextSnapshot),
++        };
++      }
++      break;
++    }
+     let recorded = limitEvidence(failure, row.observedAt, row.id);
+     if (recorded === null && PROVIDER_LIMIT_ERROR_CODES.includes(row.errorCode ?? "")) {
+       const reset = row.retryNotBefore ? Date.parse(row.retryNotBefore) : Number.NaN;
 diff --git a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx b/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
 index 752dd263..46371031 100644
 --- a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
