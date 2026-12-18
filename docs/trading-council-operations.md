@@ -1,0 +1,9 @@
+# Running Trading Council in NeurOs
+
+NeurOs builds and runs projects. The Trading Council project in Paperclip is where its workflows are scheduled, executed, reviewed and resumed. The approved strategy inventory proves the workflow on one task. Recurring operation requires project-owned routines and evidence that can be recovered without a prior chat.
+
+The Linux Paperclip project ID is `991de774-78b8-43de-9eb2-527ae4ff3b4b`. The accepted report, NEU-4, belongs to this project and retains its original comments and approval. NEU-10 tracks the mapping of daily and hourly work into this partition. The development project owns changes to NeurOs itself.
+
+Use the Trading Council project for routine definitions, task and run history, checkpoints, and report artifacts. Git remains the source for versioned rules and reviewed workflow changes. For each occurrence, link the scheduled time and timezone, pinned source inputs, attempt, deterministic check, report revision and review decision to its task. Use the project, routine and scheduled occurrence to identify duplicate work. A retry resumes from the latest verified checkpoint and preserves the same occurrence identity.
+
+Start with one read-only shadow routine driven by an approved source. Verify that the trigger creates a project-local task, its agents preserve independent review, and the final artifact and checkpoint can be retrieved after a restart. Record the actual daily and hourly schedules and their dependencies during the workflow inventory. Recurring production activation is a separate transition from the shadow test. Current execution scope is read-only research and review.
