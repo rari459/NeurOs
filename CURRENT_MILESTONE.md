@@ -14,6 +14,8 @@ M0 is in progress. The owner authorized implementation and requested ongoing Git
 
 After restart, two Windows Codex runs exited successfully but reported that their task updates could not reach the host API. The check returned Node v24.15.0. NEU-2 never reached done. The board paused the Windows reviewer to stop repeat attempts and recorded the blocker on NEU-2. Linux login and inference passed independently; its assigned-task verification is pending.
 
+The Linux Codex reviewer independently inspected commit 9840454eb432f3814c6544957e1ca6b3d093ac1d in the isolated checkout. It approved the origin configuration, confirmed the exact commit, and reported a passing git diff --check. This was a direct CLI static review. Native issue assignment, automatic wake and recorded review disposition remain pending.
+
 ## Next bounded action
 
 Use the authenticated Linux Compose instance to isolate the Windows symlink failure. Approve the provisioning CLI board login in the claimed instance, then provision the development project in the existing NeurOs company and assign the bounded Codex review task. The isolated pilot checkout is on the persistent Linux volume at /paperclip/neuros/review-pilot. Run the DEV-001 marker task and check that the task comment and terminal status persist. Verify each provider through Paperclip before relying on the review loop. The successful host Claude run remains useful evidence. Both adapters must pass on the chosen pilot instance before starting [the native review pilot](docs/flywheel-pilot.md).
