@@ -91,6 +91,10 @@ class TokenBudgetExceeded(RuntimeError):
 class ApprovalRejected(RuntimeError):
     """Raised when an approval gate is pending or explicitly rejected."""
 
+    def __init__(self, message: str, *, paperclip_issue_id: str | None = None) -> None:
+        super().__init__(message)
+        self.paperclip_issue_id = paperclip_issue_id
+
 
 class SchemaValidationFailed(ValueError):
     """Raised when agent output fails schema validation after all retries."""
@@ -216,15 +220,25 @@ def workflow(
                 result = dbos_func(*args, **kwargs) if use_dbos else func(*args, **kwargs)
                 store.finish_run(run_id, "completed")
                 return result
-            except (TokenBudgetExceeded, ApprovalRejected) as exc:
-                status = "waiting_approval" if isinstance(exc, ApprovalRejected) else "failed"
+            except ApprovalRejected as exc:
+                error_msg = str(exc)
+                # approval() already surfaced the deduplicated Paperclip inbox item.
+                store.finish_run(
+                    run_id,
+                    "waiting_approval",
+                    error=error_msg,
+                    paperclip_issue_id=exc.paperclip_issue_id,
+                )
+                raise
+            except TokenBudgetExceeded as exc:
                 error_msg = str(exc)
                 issue_id = inbox.post_inbox_item(
                     title=f"[NeurOs] {wf_name}: {type(exc).__name__}",
                     description=format_inbox_description(run_id, proj, wf_name, error_msg),
-                    kind="blocker" if isinstance(exc, ApprovalRejected) else "failure",
+                    kind="failure",
+                    dedupe_key=f"failure:{run_id}:{type(exc).__name__}",
                 )
-                store.finish_run(run_id, status, error=error_msg, paperclip_issue_id=issue_id)
+                store.finish_run(run_id, "failed", error=error_msg, paperclip_issue_id=issue_id)
                 raise
             except Exception as exc:
                 error_msg = f"{type(exc).__name__}: {exc}"
@@ -232,6 +246,7 @@ def workflow(
                     title=f"[NeurOs] {wf_name}: unhandled error",
                     description=format_inbox_description(run_id, proj, wf_name, error_msg),
                     kind="failure",
+                    dedupe_key=f"failure:{run_id}:{type(exc).__name__}",
                 )
                 store.finish_run(run_id, "failed", error=error_msg, paperclip_issue_id=issue_id)
                 raise
@@ -512,7 +527,9 @@ def approval(
     approval_key = f"{ctx.run_id}:{key}"
 
     existing = ctx.store.get_approval(approval_key)
+    issue_id: str | None = None
     if existing:
+        issue_id = existing.get("paperclip_issue_id")
         if existing["status"] == "approved":
             ctx.store.record_step(
                 ctx.run_id, key, "approval", "completed", output={"approved": True}
@@ -522,8 +539,11 @@ def approval(
             ctx.store.record_step(
                 ctx.run_id, key, "approval", "failed", output={"approved": False}
             )
-            raise ApprovalRejected(f"Approval '{key}' was rejected.")
-        # Still pending — fall through to escalate again and re-raise.
+            raise ApprovalRejected(
+                f"Approval '{key}' was rejected.",
+                paperclip_issue_id=issue_id,
+            )
+        # Still pending — reuse existing Paperclip issue without re-posting.
 
     if not existing:
         # First time: create the approval record and surface to Paperclip inbox.
@@ -533,6 +553,7 @@ def approval(
                 ctx.run_id, ctx.project, ctx.workflow_name, summary, details
             ),
             kind="approval",
+            dedupe_key=f"approval:{ctx.run_id}:{key}",
         )
         ctx.store.create_approval(
             approval_key=approval_key,
@@ -546,7 +567,8 @@ def approval(
         ctx.run_id, key, "approval", "waiting", output={"approval_key": approval_key}
     )
     raise ApprovalRejected(
-        f"Approval '{key}' is pending. Re-run the workflow after the approval is granted."
+        f"Approval '{key}' is pending. Re-run the workflow after the approval is granted.",
+        paperclip_issue_id=issue_id,
     )
 
 
