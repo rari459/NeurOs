@@ -16,9 +16,11 @@ After restart, two Windows Codex runs exited successfully but reported that thei
 
 The Linux Codex reviewer independently inspected commit 9840454eb432f3814c6544957e1ca6b3d093ac1d in the isolated checkout. It approved the origin configuration, confirmed the exact commit, and reported a passing git diff --check. This was a direct CLI static review. Native issue assignment, automatic wake and recorded review disposition remain pending.
 
+Linux board provisioning completed. The existing NeurOs company now has a development project and two dedicated agents. The Linux reviewer issue NEU-1 (a208e165-e942-4897-908f-31b8bb4dd456, run 576f5b58-0839-4a46-97aa-2b4994054c1d) and implementer issue NEU-2 (0559fd4c-fa7a-47bf-86da-76c57a0ec7da, run 1b19c532-23e4-4891-a369-bd5e0fa03c66) both reached done with their authenticated agent comment, expected marker and node version. The Compose service restart check is underway.
+
 ## Next bounded action
 
-Use the authenticated Linux Compose instance to isolate the Windows symlink failure. Approve the provisioning CLI board login in the claimed instance, then provision the development project in the existing NeurOs company and assign the bounded Codex review task. The isolated pilot checkout is on the persistent Linux volume at /paperclip/neuros/review-pilot. Run the DEV-001 marker task and check that the task comment and terminal status persist. Verify each provider through Paperclip before relying on the review loop. The successful host Claude run remains useful evidence. Both adapters must pass on the chosen pilot instance before starting [the native review pilot](docs/flywheel-pilot.md).
+Use the authenticated Linux Compose instance to isolate the Windows symlink failure. Verify the Linux task evidence after the service restart, then submit DEV-003 with one native Codex review stage. The isolated pilot checkout is on the persistent Linux volume at /paperclip/neuros/review-pilot. Run the DEV-001 marker task and check that the task comment and terminal status persist. Verify each provider through Paperclip before relying on the review loop. The successful host Claude run remains useful evidence. Both adapters must pass on the chosen pilot instance before starting [the native review pilot](docs/flywheel-pilot.md).
 
 ## After M0
 
