@@ -12,10 +12,10 @@ index 9fbd89c3..dbaea7d8 100644
      effort: z.string().trim().min(1).max(32).optional(),
    }).strict(),
 diff --git a/server/src/__tests__/ai-connection-router.test.ts b/server/src/__tests__/ai-connection-router.test.ts
-index 6f6ca01f..55c2477f 100644
+index 6f6ca01f..edaafc85 100644
 --- a/server/src/__tests__/ai-connection-router.test.ts
 +++ b/server/src/__tests__/ai-connection-router.test.ts
-@@ -186,6 +186,40 @@ describe("durable, authorized connection routing", () => {
+@@ -186,6 +186,57 @@ describe("durable, authorized connection routing", () => {
      const pins = await db.select().from(aiConnectionTaskPins).where(eq(aiConnectionTaskPins.poolId, pool.id)); expect(pins).toHaveLength(9);
      const [cursor] = await db.select().from(aiConnectionRouterCursors).where(eq(aiConnectionRouterCursors.poolId, pool.id)); expect(cursor?.version).toBe(9);
    });
@@ -26,13 +26,17 @@ index 6f6ca01f..55c2477f 100644
 +    }, "fixture-antigravity");
 +    const antigravity: AiConnectionPoolMember = {
 +      id: randomUUID(),
-+      binding: { mode: "delegated", provider: "google", method: "subscription", ...account },
++      binding: { mode: "delegated", provider: "google", method: "subscription", connectionId: account.connectionId, grantId: account.grantId },
 +      profile: { provider: "acpx", acpxAgent: "antigravity", model: "gemini-4-neon-low" },
 +    };
 +    await expect(makePool({ members: [{ ...antigravity, profile: members[0]!.profile }] }))
 +      .rejects.toThrow("Pool member harness does not match its account");
 +    expect(() => poolMemberRuntimeConfig(antigravity, "codex_local")).toThrow("incompatible");
-+    const pool = await makePool({ members: [...members, antigravity] });
++    await expect(makePool({ members: [{ ...antigravity, profile: { ...antigravity.profile, model: "--flag" } }] }))
++      .rejects.toThrow("Enter an exact Antigravity model ID");
++    await expect(makePool({ members: [{ ...antigravity, profile: { ...antigravity.profile, effort: "low" } }] }))
++      .rejects.toThrow("Set Antigravity thinking effort through its model ID");
++    const pool = await makePool({ members: [...members, antigravity], mode: "usage_aware" });
 +    const tasks = ["codex-task", "claude-task", "antigravity-task"];
 +    const expected = [...members, antigravity];
 +    for (const [index, task] of tasks.entries()) {
@@ -43,6 +47,19 @@ index 6f6ca01f..55c2477f 100644
 +        ? { provider: "acpx", acpxAgent: expected[index]!.profile.acpxAgent, model: expected[index]!.profile.model }
 +        : { provider: "codex", model: expected[index]!.profile.model });
 +    }
++    const googleTask = tasks[2]!;
++    const persisted = await resolve(pool.id, googleTask);
++    await expect(resolve(pool.id, googleTask, { persisted })).resolves.toEqual(persisted);
++    await expect(resolve(pool.id, googleTask, { adapterType: "codex_local", persisted }))
++      .rejects.toThrow("Pool member is incompatible with this harness");
++    await expect(resolve(pool.id, googleTask, { adapterType: "codex_local" }))
++      .rejects.toThrow("Pool member is incompatible with this harness");
++    await service().save(pluginKey, {
++      companyId, id: pool.id, expectedRevision: pool.revision,
++      config: { name: pool.name, enabled: true, mode: pool.mode, thresholdPercent: pool.thresholdPercent,
++        members: [{ ...antigravity, profile: { ...antigravity.profile, model: "gemini-4-neon-high" } }, ...members] },
++    }, "alice");
++    expect((await resolve(pool.id, googleTask)).runtimeConfig.model).toBe("gemini-4-neon-low");
 +    for (const [index, task] of tasks.entries()) {
 +      const followUp = await resolve(pool.id, task);
 +      expect(followUp.memberId).toBe(expected[index]!.id);
@@ -57,44 +74,77 @@ index 6f6ca01f..55c2477f 100644
      const pool = await makePool();
      await db.execute(`CREATE FUNCTION fixture_router_crash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture commit crash'; END $$`);
 diff --git a/server/src/routes/agents.ts b/server/src/routes/agents.ts
-index 0248424f..48f1579a 100644
+index 0248424f..8bcec82b 100644
 --- a/server/src/routes/agents.ts
 +++ b/server/src/routes/agents.ts
-@@ -3200,7 +3200,8 @@ export function agentRoutes(
+@@ -3199,8 +3199,11 @@ export function agentRoutes(
+       if (!pool) throw unprocessable("Enable an accessible AI connection pool");
        const catalog = new Map<string, { id: string; label: string }>();
        for (const member of pool.members) {
-         const memberAdapter = member.binding.provider === "openai" ? "codex_local" : member.binding.provider === "anthropic" ? "claude_local" : member.binding.provider === "xai" ? "grok_local" : "opencode_local";
+-        const memberAdapter = member.binding.provider === "openai" ? "codex_local" : member.binding.provider === "anthropic" ? "claude_local" : member.binding.provider === "xai" ? "grok_local" : "opencode_local";
 -        const models = [{ id: member.profile.model, label: member.profile.model }, ...await listAdapterModels(memberAdapter)];
 +        const models = [{ id: member.profile.model, label: member.profile.model }];
-+        if (member.binding.provider !== "google") models.push(...await listAdapterModels(memberAdapter));
++        if (member.binding.provider !== "google") {
++          const memberAdapter = member.binding.provider === "openai" ? "codex_local" : member.binding.provider === "anthropic" ? "claude_local" : member.binding.provider === "xai" ? "grok_local" : "opencode_local";
++          models.push(...await listAdapterModels(memberAdapter));
++        }
          for (const model of models) {
            try { poolMemberRuntimeConfig({ ...member, profile: { ...member.profile, model: model.id } }, type); catalog.set(model.id, model); } catch { /* Only qualified profiles belong in the pool catalog. */ }
          }
 diff --git a/server/src/services/ai-connection-router.ts b/server/src/services/ai-connection-router.ts
-index 61bfdac9..9c7c8254 100644
+index 61bfdac9..d117544b 100644
 --- a/server/src/services/ai-connection-router.ts
 +++ b/server/src/services/ai-connection-router.ts
-@@ -32,11 +32,17 @@ export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterT
+@@ -24,6 +24,15 @@ export class AiConnectionPoolExhausted extends Error {
+   constructor(readonly retryAt: string, readonly poolId: string) { super("All eligible pool accounts are over their usage limit. Waiting for usage to reset."); }
+ }
+ 
++function assertAntigravityPoolRuntime(adapterType: string, config: Record<string, unknown>) {
++  if (adapterType !== "paperclip_runner" || config.provider !== "acpx" || config.acpxAgent !== "antigravity") {
++    throw unprocessable("Pool member is incompatible with this harness");
++  }
++  if (typeof config.model !== "string" || !/^[a-z0-9][a-z0-9._-]*$/i.test(config.model)) {
++    throw unprocessable("Enter an exact Antigravity model ID from the selected account");
++  }
++}
++
+ /** Routing can override provider/model only, never environment, permissions, or instructions. */
+ export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterType: string, overrides: Record<string, unknown> = {}) {
+   const notes: string[] = [];
+@@ -32,13 +41,20 @@ export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterT
    const expected = provider === "openai" ? profile.provider === "codex"
      : provider === "anthropic" ? profile.provider === "acpx" && profile.acpxAgent === "claude"
      : provider === "xai" ? profile.provider === "acpx" && profile.acpxAgent === "grok"
 +    : provider === "google" ? profile.provider === "acpx" && profile.acpxAgent === "antigravity"
      : profile.provider === "opencode";
    if (!expected) throw unprocessable("Pool member harness does not match its account");
-+  if (provider === "google" && adapterType !== "paperclip_runner") {
-+    throw unprocessable("Pool member is incompatible with this harness");
++  if (provider === "google" && profile.effort) {
++    throw unprocessable("Set Antigravity thinking effort through its model ID");
 +  }
    const supportsModel = (value: string) => provider === "openai" ? isCodexLocalKnownModel(value)
      : provider === "anthropic" ? claudeModels.some((m) => m.id === value)
 -    : provider === "xai" ? grokModels.some((m) => m.id === value) : value.startsWith("openrouter/");
 +    : provider === "xai" ? grokModels.some((m) => m.id === value)
 +    // Antigravity models depend on the saved account. Use its explicitly configured model.
-+    : provider === "openrouter" && value.startsWith("openrouter/");
++    : provider !== "google" && value.startsWith("openrouter/");
    const config: Record<string, unknown> = { provider: profile.provider, ...(profile.acpxAgent ? { acpxAgent: profile.acpxAgent } : {}), model: profile.model };
    const validate = () => {
++    if (provider === "google") assertAntigravityPoolRuntime(adapterType, config);
      if (!isAiConnectionCompatible(member.binding, adapterType, config.model, config.provider, config.acpxAgent)) throw unprocessable("Pool member is incompatible with this harness");
+     if (adapterType === "paperclip_runner") {
+       const resolved = resolvePaperclipRunnerProviderProfile(config);
+@@ -214,6 +230,9 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+       // Uninstall can remove the virtual connection. Server-owned native recovery
+       // evidence still authorizes the original concrete selection, never a new one.
+       if (pin && (pin.selection.memberId !== input.persisted.memberId || JSON.stringify(pin.selection.binding) !== JSON.stringify(input.persisted.binding))) throw unprocessable("Persisted pool allocation is inconsistent");
++      if (input.persisted.binding.provider === "google") {
++        assertAntigravityPoolRuntime(input.adapterType, input.persisted.runtimeConfig);
++      }
+       await validateSelection(input.persisted);
+       return input.persisted;
+     }
 diff --git a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx b/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
-index 752dd263..eeef37c5 100644
+index 752dd263..e2554f2c 100644
 --- a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
 +++ b/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
 @@ -35,6 +35,7 @@ function memberOf(account: AiManagedConnectionSummary): AiConnectionPoolMember {
@@ -124,13 +174,14 @@ index 752dd263..eeef37c5 100644
      setBusy(true); setError("");
      try {
        const saved = await aiConnectionPoolsApi.save(companyId, { pluginKey, ...(editing ? { id: editing.id, expectedRevision: editing.revision } : {}), config });
-@@ -158,13 +164,29 @@ function PoolConnector({ companyId, pluginKey, connection }: { companyId: string
+@@ -158,13 +164,30 @@ function PoolConnector({ companyId, pluginKey, connection }: { companyId: string
      {!connection && step === 0 ? <ConnectionPicker accounts={accounts} selected={draft.members} disabled={disabled} onChange={members => setDraft({ ...draft, members })} onRefresh={() => void accountsQuery.refetch()} /> : <div className={cn("space-y-4", ANALYTICS_MASK_CLASS)}>
        {connection && <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">Connections</h2><Button variant="outline" size="sm" disabled={disabled} onClick={() => { setPickerMembers(draft.members); setPickerOpen(true); }}><Plus className="size-4" />Add connections</Button></div>}
        {orderedMembers}
 +      {draft.members.filter(member => member.binding.provider === "google").map(member => (
 +        <label key={member.id} className="block space-y-1 text-sm">
-+          <span className={ANALYTICS_MASK_CLASS}>Antigravity model for {accounts.find(account => account.grantId === member.binding.grantId)?.name ?? "Google connection"}</span>
++          <span className={ANALYTICS_MASK_CLASS}>Antigravity model for {accounts.find(account => account.id === member.binding.connectionId && account.grantId === member.binding.grantId)?.name ?? "Google connection"}</span>
++          <span className="block text-xs text-muted-foreground">Enter an exact model ID from this account. The ID includes its thinking level when offered.</span>
 +          <Input
 +            required
 +            disabled={disabled}
@@ -151,11 +202,11 @@ index 752dd263..eeef37c5 100644
            <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.mode === "usage_aware"} onCheckedChange={checked => setDraft({ ...draft, mode: checked ? "usage_aware" : "round_robin" })} />Skip connections near their usage limit</label>
            {draft.mode === "usage_aware" && <label className="flex items-center gap-3 text-sm">Skip at<Input className="w-20" aria-label="Usage threshold" type="number" min={1} max={100} step={1} value={draft.thresholdPercent} onChange={event => setDraft({ ...draft, thresholdPercent: Number(event.target.value) })} />% usage</label>}
 -          {draft.members.map((member, index) => <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
-+          {draft.members.map((member, index) => member.binding.provider === "google" ? null : <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
++          {draft.members.filter(member => member.binding.provider !== "google").map((member, index) => <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
          </fieldset></details>
          <section aria-labelledby="pool-used-by" className="space-y-3">
            <h2 id="pool-used-by" className="text-sm font-semibold">Used by</h2>
-@@ -177,7 +199,7 @@ function PoolConnector({ companyId, pluginKey, connection }: { companyId: string
+@@ -177,7 +200,7 @@ function PoolConnector({ companyId, pluginKey, connection }: { companyId: string
      </div>}
      <div className="mt-6 flex items-center justify-between gap-3 border-t border-border pt-4">
        <Button variant="ghost" disabled={busy} onClick={() => connection ? navigate("/apps") : step ? setStep(0) : navigate("/apps")}>{!connection && step ? "Back" : "Cancel"}</Button>

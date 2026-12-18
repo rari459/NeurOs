@@ -22,3 +22,21 @@ The patch admits Google connections through the Antigravity harness on Paperclip
 ## Handoff
 
 The candidate is isolated from the live pool. For live acceptance, use a fresh Paperclip instance with independent database and app volumes, install the router and connect test accounts for all three providers. Run one marker issue per provider in a round-robin pool, then follow up on each issue. Verify the six completed runs, their actual provider backends and account pins, and the agent-authored marker comments before considering a deployment. Keep authentication data and raw run logs local.
+
+## Independent review and circular routing
+
+Claude Code independently reviewed revision `b31c0bd` and requested changes. The revision below enforces Google harness compatibility on both new and persisted allocations, checks model ID syntax, rejects a separate Google effort override, and extends the regression to existing pins after a pool reorder and model edit. Google model entitlement is still decided by the provider at run time.
+
+The isolated router uses the requested member order `Antigravity → Codex → Claude → Antigravity`. In usage-aware mode it preserves circular order among eligible members, even when Google exposes no usage reading. A measured quota limit or a recorded cooldown after a provider quota failure skips that member on the next allocation. A task with an existing pin keeps its provider and waits if its account is exhausted. If every member is blocked, Paperclip defers allocation.
+
+## Isolated instance
+
+Port 33102 uses a separate Compose project and fresh named volumes. Set `NEUROS_PAPERCLIP_PORT=33102` in a private environment file with three independent secrets, following the [baseline setup](local-baseline.md#compose-alternative). Build the candidate from this checkout with the public reference router package directory from [commit 8084c639](https://github.com/paperclipai/paperclip/tree/8084c639f4797ee6c887ffb0605f57f63bf31f59).
+
+```powershell
+docker build --build-context "reference-router=$routerSource" -f deploy/antigravity-pool/Dockerfile -t neuros-paperclip-antigravity-pool:isolated .
+docker compose --project-name neuros-antigravity-pool --env-file $testSecrets -f compose.yaml -f deploy/antigravity-pool/compose.override.yaml up -d
+Invoke-RestMethod http://localhost:33102/api/health
+```
+
+Use only the test instance to enable experimental routing, install the local plugin from `/opt/neuros/router`, and provision Antigravity. Connect each subscription through the test company's Plugins page. Configure the enabled usage-aware pool at a 100% threshold so measured quota exhaustion triggers a skip. Keep idle wakes disabled on its test agent. Record a first task per provider, a wraparound task, and one follow-up per provider.

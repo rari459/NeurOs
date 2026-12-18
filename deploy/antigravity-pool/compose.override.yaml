@@ -1,0 +1,3 @@
+services:
+  paperclip:
+    image: neuros-paperclip-antigravity-pool:isolated

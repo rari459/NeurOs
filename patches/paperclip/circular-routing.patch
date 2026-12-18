@@ -1,0 +1,42 @@
+--- a/src/policy.ts
++++ b/src/policy.ts
+@@ -116,8 +116,7 @@
+     return evaluate(pinned, false) ? { kind: "selected", memberId: pinned.member.id } : exhausted(skipped, readyTimes, now);
+   }
+ 
+-  const withHeadroom: string[] = [];
+-  const unknown: string[] = [];
++  let memberId: string | undefined;
+   for (const id of rotation(request.memberOrder, request.lastMemberId)) {
+     const candidate = offered.get(id);
+     if (!candidate) { skipped[id] = "Not available for this agent"; continue; }
+--- a/tests/policy.spec.ts
++++ b/tests/policy.spec.ts
+@@ -54,11 +54,25 @@
+     expect(result.skipped?.["member-a"]).toBe(skip);
+   });
+ 
+-  it("orders unknown usage after known headroom but never treats it as exhausted or as 0 %", () => {
++  it("keeps unknown usage in its circular position", () => {
+     const unknownFirst = [candidate("member-a"), candidate("member-b", [limit(50)])];
+-    expect(routeAiConnection(request(unknownFirst, { memberOrder: ids.slice(0, 2) }), new Map())).toEqual({ kind: "selected", memberId: "member-b" });
++    expect(routeAiConnection(request(unknownFirst, { memberOrder: ids.slice(0, 2) }), new Map())).toEqual({ kind: "selected", memberId: "member-a" });
+     const failedProbe = { ...candidate("member-a", []), usage: { ...candidate("member-a", [])!.usage!, status: "error" as const } };
+     expect(routeAiConnection(request([failedProbe, candidate("member-b", [limit(95)])], { memberOrder: ids.slice(0, 2) }), new Map())).toMatchObject({ kind: "selected", memberId: "member-a" });
++  });
++
++  it("wraps to Antigravity and skips it after a learned quota failure", () => {
++    const [google, codex, claude] = [
++      candidate("member-a"),
++      candidate("member-b", [limit(0)]),
++      candidate("member-c", [limit(10)]),
++    ];
++    const afterClaude = request([google, codex, claude], { lastMemberId: "member-c" });
++    expect(routeAiConnection(afterClaude, new Map())).toEqual({ kind: "selected", memberId: "member-a" });
++    expect(routeAiConnection(afterClaude, new Map([cooling("member-a", 30)])))
++      .toMatchObject({ kind: "selected", memberId: "member-b" });
++    expect(routeAiConnection(afterClaude, new Map([cooling("member-a", -1)])))
++      .toEqual({ kind: "selected", memberId: "member-a" });
+   });
+ 
+   it("applies hard limits in round_robin mode but not the threshold", () => {
