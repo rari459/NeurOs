@@ -1,0 +1,34 @@
+# DEV-003 development flywheel pilot
+
+Run after both Paperclip adapters complete their DEV-001 assignments and the instance persists the run evidence across restart. Assign the task through Paperclip with Claude as executor and Codex as the only native reviewer. Use an isolated NeurOs branch and provide both agents access to the same Git commits. Keep merge authority with the owner.
+
+## First real change
+
+Add a read-only command that verifies the pinned Paperclip service is ready. The command should fetch the local `/api/health` endpoint, expect HTTP success and JSON status `ok`, compare the public build commit to the documented pin for Compose, and fail promptly with a clear reason on timeout, malformed results or mismatched revision. A host startup that does not expose a commit may be checked for readiness separately. Document the command and its expected output.
+
+The implementer should verify the ready, not-ready and wrong-commit cases using a local fixture or the running service. The reviewer should reproduce those checks, inspect the actual diff and verify that no credentials or private state are written out. Both agents should record exact Git revisions and command outcomes on the Paperclip issue.
+
+## Native issue policy
+
+Use this policy on issue creation, substituting the registered reviewer's actual agent ID.
+
+```json
+{
+  "mode": "normal",
+  "commentRequired": true,
+  "stages": [
+    {
+      "type": "review",
+      "participants": [{ "type": "agent", "agentId": "<codex-agent-id>" }]
+    }
+  ]
+}
+```
+
+The executor submits by setting the issue to `done` and including the commit and check evidence. Paperclip should move the issue into `in_review` and wake the reviewer. The reviewer submits a decision in a single `PATCH /api/issues/{id}` with both `status` and `comment`. Use `done` to accept or `in_progress` to return a change request. Comment on the exact commit, including what was checked and what failed. The original executor should wake automatically after a change request. Ensure the reviewer checks the new SHA after revision.
+
+Cap the pilot at two reviews. If the second review still fails or an action has an uncertain result, surface the issue to the owner and stop. The configured policy is a native single-stage review, so the pilot must verify how the review cap is enforced before relying on unattended use. A clean first submission can be accepted. Test the rejection path separately with a controlled fixture if needed.
+
+## Evidence
+
+Record issue and run IDs, state transitions, wake timing, exact commit SHAs, test evidence, and separate execution, validation and review verdicts. Check stale and duplicate submissions plus recovery after interruption. A completed run with a missing artifact or failing check cannot count as an accepted result. Record which behavior was observed and which remains untested.
