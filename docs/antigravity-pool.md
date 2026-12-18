@@ -17,7 +17,7 @@ The patch admits Google connections through the Antigravity harness on Paperclip
 - The patch applied cleanly to the pinned source. Shared and UI TypeScript checks passed with the pinned source fixture and generated Storybook catalog available.
 - All 35 server routing tests passed in a network-disabled Linux container with a fresh embedded PostgreSQL database. The new integration test used fixture connections for Codex, Claude and a Google subscription. Three new task keys rotated through all three members. Each follow-up retained its member and binding, and none advanced the rotation cursor. The test also rejected a mismatched Google harness and a legacy adapter.
 - The optional UI replay-masking suite could not load a Node built-in in the image's browser transform. The stock image reproduced the same error. The server routing test passed independently of that UI suite.
-- These checks exercised pool allocation and persistence with fixture accounts. A three-provider run with live subscriptions and an independent review of this patch remain pending. The live Codex and Claude pool was still enabled in usage-aware mode at revision 2 after the checks.
+- These checks exercised pool allocation and persistence with fixture accounts. At the time of the initial fixture run, live inference and independent review were pending. The live Codex and Claude pool was still enabled in usage-aware mode at revision 2 after the checks.
 
 ## Handoff
 
@@ -25,9 +25,9 @@ The candidate is isolated from the live pool. For live acceptance, use a fresh P
 
 ## Independent review and circular routing
 
-Claude Code independently reviewed revision `b31c0bd` and requested changes. The revision below enforces Google harness compatibility on both new and persisted allocations, checks model ID syntax, rejects a separate Google effort override, and extends the regression to existing pins after a pool reorder and model edit. Google model entitlement is still decided by the provider at run time.
+Claude Code independently reviewed revision `b31c0bd` and requested changes. The revisions on this branch enforce Google harness compatibility on both new and persisted allocations, checks model ID syntax, rejects a separate Google effort override, and extends the regression to existing pins after a pool reorder and model edit. Google model entitlement is still decided by the provider at run time.
 
-The isolated router uses the requested member order `Antigravity → Codex → Claude → Antigravity`. In usage-aware mode it preserves circular order among eligible members, even when Google exposes no usage reading. A measured quota limit or a recorded cooldown after a provider quota failure skips that member on the next allocation. A task with an existing pin keeps its provider and waits if its account is exhausted. If every member is blocked, Paperclip defers allocation.
+The isolated router uses the requested member order `Antigravity → Codex → Claude → Antigravity`. In usage-aware mode it preserves circular order among eligible members, even when Google exposes no usage reading. A measured quota limit or a recorded cooldown after a provider quota failure skips that member on the next allocation. Google uses recorded Antigravity ACP refusals for the same agent and grant. A refusal with no reported reset suppresses new allocations to that account for one hour. This estimate is not evidence the provider has reset. A task with an existing pin keeps its provider and waits if its account is exhausted. If every member is blocked, Paperclip defers allocation.
 
 ## Isolated instance
 
@@ -39,4 +39,12 @@ docker compose --project-name neuros-antigravity-pool --env-file $testSecrets -f
 Invoke-RestMethod http://localhost:33102/api/health
 ```
 
-Use only the test instance to enable experimental routing, install the local plugin from `/opt/neuros/router`, and provision Antigravity. Connect each subscription through the test company's Plugins page. Configure the enabled usage-aware pool at a 100% threshold so measured quota exhaustion triggers a skip. Keep idle wakes disabled on its test agent. Record a first task per provider, a wraparound task, and one follow-up per provider.
+Use only the test instance to enable experimental routing, install the local plugin from `/opt/neuros/router`, and provision Antigravity. Connect each subscription through the test company's Plugins page. Configure the enabled usage-aware pool at a 100% threshold with Antigravity first, Codex second and Claude third. Use the verified standalone Antigravity model and a model enabled on each test subscription. Keep idle wakes disabled and use one concurrent run on the test agent. Record a first task per provider, a wraparound task, and one follow-up per provider.
+
+## Claude review closeout
+
+Claude Code initially requested changes, then approved the final review delta at `a9ac34b428e697f8aaf97fec9e00dfa9318ee9b5` with no remaining patch-level blockers. That approval followed revisions for saved-model pinning, quota evidence, and a bounded hold when there is no reported reset. It did not verify live providers. The isolated router passed 53 tests, including rotation, wraparound, quota skips, and pinned follow-up behavior.
+
+The candidate image is running on port 33102 in Compose project `neuros-antigravity-pool`, with fresh database and Paperclip volumes. Health passed and the Antigravity 1.5.19 runtime verified as the isolated service user. The instance is waiting for its first board claim and the three subscription connections. No live test task has run. The live pool on port 33101 was verified separately as enabled at revision 2 with Codex and Claude.
+
+All 35 server routing tests also passed on the reviewed revision. The integration fixture rotated three provider bindings, kept the original account and model across follow-ups and a pool edit, and surfaced a saved Google quota refusal with no reset as a one-hour skip signal. These tests used an isolated, network-disabled container and fixture credentials. Live acceptance remains blocked on sign-in at http://localhost:33102.
