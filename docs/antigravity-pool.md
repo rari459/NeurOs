@@ -48,3 +48,17 @@ Claude Code initially requested changes, then approved the final review delta at
 The candidate image is running on port 33102 in Compose project `neuros-antigravity-pool`, with fresh database and Paperclip volumes. Health passed and the Antigravity 1.5.19 runtime verified as the isolated service user. The instance is waiting for its first board claim and the three subscription connections. No live test task has run. The live pool on port 33101 was verified separately as enabled at revision 2 with Codex and Claude.
 
 All 35 server routing tests also passed on the reviewed revision. The integration fixture rotated three provider bindings, kept the original account and model across follow-ups and a pool edit, and surfaced a saved Google quota refusal with no reset as a one-hour skip signal. These tests used an isolated, network-disabled container and fixture credentials. Live acceptance remains blocked on sign-in at http://localhost:33102.
+
+## Python runtime for the NeurOs SDK
+
+The stock image ships Python 3.13 without `pip`, `venv` or `ensurepip`, so `python3 -m pip` fails and the v0.2 SDK cannot be tested inside the runner. The candidate Dockerfile installs `python3-pip` and `python3-venv` and creates `/opt/neuros/venv`. It pins `dbos`, `pyyaml`, `jsonschema` and `pytest` through build arguments. The venv is owned by the `node` runtime user and is first on `PATH`. Debian marks system Python as externally managed, so keep packages in that venv.
+
+Rebuild with the same command as above, then recreate the service so it uses the new image:
+
+```sh
+docker build --build-context "reference-router=$routerSource" -f deploy/antigravity-pool/Dockerfile -t neuros-paperclip-antigravity-pool:isolated .
+docker compose --project-name neuros-antigravity-pool --env-file $testSecrets -f compose.yaml -f deploy/antigravity-pool/compose.override.yaml up -d --force-recreate paperclip
+docker compose --project-name neuros-antigravity-pool exec paperclip python -c "import dbos; print(dbos.__version__)"
+```
+
+For the main instance, set `NEUROS_PAPERCLIP_IMAGE=neuros-paperclip-antigravity-pool:isolated` in its private environment file before running `up -d --force-recreate paperclip`. Inside the runner, run the SDK tests from a checkout with `python -m pytest`. Override a pin with `--build-arg NEUROS_DBOS_VERSION=<version>`. The build fails if any pinned module cannot be imported.

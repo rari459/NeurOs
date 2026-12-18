@@ -16,4 +16,24 @@ RUN sed -i 's/\r$//' src/policy.ts tests/policy.spec.ts && git apply --check /tm
  && ln -s /app/node_modules/vitest node_modules/vitest \
  && node esbuild.config.mjs \
  && /app/node_modules/.bin/vitest run --config vitest.config.ts --no-color
+# Python toolchain for the NeurOs v0.2 SDK. Debian marks system Python as externally
+# managed, so install DBOS and test dependencies into a dedicated venv owned by the
+# runtime user. Bump these pins deliberately and rebuild the image.
+ARG NEUROS_DBOS_VERSION=3.9.0
+ARG NEUROS_PYYAML_VERSION=6.0.5
+ARG NEUROS_JSONSCHEMA_VERSION=4.26.0
+ARG NEUROS_PYTEST_VERSION=9.2.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/neuros/venv \
+ && /opt/neuros/venv/bin/pip install --no-cache-dir \
+      "dbos==${NEUROS_DBOS_VERSION}" \
+      "pyyaml==${NEUROS_PYYAML_VERSION}" \
+      "jsonschema==${NEUROS_JSONSCHEMA_VERSION}" \
+      "pytest==${NEUROS_PYTEST_VERSION}" \
+ && chown -R node:node /opt/neuros/venv \
+ && /opt/neuros/venv/bin/python -c "import dbos, yaml, jsonschema, pytest"
+ENV NEUROS_VENV=/opt/neuros/venv \
+    PATH=/opt/neuros/venv/bin:$PATH
 WORKDIR /app
