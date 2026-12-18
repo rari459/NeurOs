@@ -1,0 +1,20 @@
+neuros: "0.1"
+name: neuros
+goal: Provide reliable, token-efficient durable workflows and shared platform primitives
+inherit: [global]
+agents:
+  implementer:
+    runtime: claude-code
+  reviewer:
+    runtime: codex
+workflows:
+  readiness-check:
+    run: node scripts/paperclip-ready.mjs
+    level: 1
+approvals:
+  - schedule_change
+  - policy_change
+limits:
+  max_parallel_agents: 2
+  max_review_rounds: 2
+  max_tokens_per_run: 100000

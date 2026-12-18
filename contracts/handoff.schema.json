@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rari459/NeurOs/contracts/handoff.schema.json",
+  "title": "NeurOs Structured Handoff (v1)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "attempt_id",
+    "from_agent",
+    "to_agent",
+    "disposition",
+    "summary",
+    "artifacts",
+    "verification"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "attempt_id": { "type": "string", "minLength": 1 },
+    "from_agent": { "type": "string", "minLength": 1 },
+    "to_agent": { "type": "string", "minLength": 1 },
+    "disposition": {
+      "type": "string",
+      "enum": [
+        "ready_for_review",
+        "completed",
+        "needs_changes",
+        "blocked",
+        "failed",
+        "needs_input"
+      ]
+    },
+    "summary": { "type": "string", "minLength": 1 },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "ref"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "minLength": 1 },
+          "ref": { "type": "string", "minLength": 1 },
+          "digest": { "type": "string" }
+        }
+      }
+    },
+    "verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["passed", "failed", "not_run"] },
+          "evidence_ref": { "type": "string" }
+        }
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "requested_action": { "type": "string" },
+    "context_ref": { "type": "string" }
+  }
+}

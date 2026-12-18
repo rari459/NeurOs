@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rari459/NeurOs/contracts/state.schema.json",
+  "title": "NeurOs Workflow Run State (v1)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "project",
+    "workflow",
+    "status",
+    "backend",
+    "started_at",
+    "tokens_used",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "project": { "type": "string", "minLength": 1 },
+    "workflow": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["running", "waiting_approval", "completed", "skipped_unchanged", "failed", "blocked"]
+    },
+    "backend": { "type": "string", "enum": ["dbos", "local"] },
+    "input_digest": { "type": "string" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": ["string", "null"] },
+    "tokens_used": { "type": "integer", "minimum": 0 },
+    "error": { "type": ["string", "null"] },
+    "paperclip_issue_id": { "type": ["string", "null"] },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "status", "tokens_used"],
+        "properties": {
+          "name": { "type": "string" },
+          "kind": { "type": "string", "enum": ["step", "agent", "artifact", "approval", "call"] },
+          "status": { "type": "string", "enum": ["completed", "skipped_cached", "waiting", "failed"] },
+          "tokens_used": { "type": "integer", "minimum": 0 },
+          "model": { "type": ["string", "null"] },
+          "input_digest": { "type": ["string", "null"] },
+          "output_digest": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

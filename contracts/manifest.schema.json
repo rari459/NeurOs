@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rari459/NeurOs/contracts/manifest.schema.json",
+  "title": "NeurOs Project Manifest (v0.1)",
+  "description": "Versioned manifest linking a standalone project repository to NeurOs.",
+  "type": "object",
+  "required": ["neuros", "name", "goal", "workflows"],
+  "additionalProperties": false,
+  "properties": {
+    "neuros": {
+      "type": "string",
+      "pattern": "^0\\.1(\\.[0-9]+)?$",
+      "description": "Contract version this project targets (e.g. '0.1')."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,62}$",
+      "description": "Unique lowercase project identifier."
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 280
+    },
+    "inherit": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": ["global"]
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["runtime"],
+        "additionalProperties": false,
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "enum": ["model-api", "claude-code", "codex", "antigravity"]
+          },
+          "model": { "type": "string", "minLength": 1 },
+          "max_tokens": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "workflows": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["run"],
+        "additionalProperties": false,
+        "properties": {
+          "run": { "type": "string", "minLength": 1 },
+          "entrypoint": {
+            "type": "string",
+            "description": "Optional Python module:callable for Level 2 SDK execution."
+          },
+          "version": { "type": "integer", "minimum": 1, "default": 1 },
+          "schedule": { "type": "string", "minLength": 1 },
+          "timezone": { "type": "string", "default": "UTC" },
+          "on_missed": {
+            "type": "string",
+            "enum": ["skip", "catch_up_one", "fail"],
+            "default": "skip"
+          },
+          "level": { "type": "integer", "enum": [1, 2], "default": 2 }
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": []
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_parallel_agents": { "type": "integer", "minimum": 1, "default": 2 },
+        "max_review_rounds": { "type": "integer", "minimum": 0, "default": 2 },
+        "max_tokens_per_run": { "type": "integer", "minimum": 1, "default": 100000 }
+      }
+    }
+  }
+}

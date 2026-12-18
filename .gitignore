@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# NeurOs local runtime state (never commit secrets or local DBs)
+.neuros/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+*.env
+compose.env
