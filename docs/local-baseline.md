@@ -1,6 +1,6 @@
 # NeurOs local Paperclip baseline
 
-Use host Node 24.11 or newer, Docker with its Linux engine running, and working host Claude Code and Codex CLIs. The host CLI installation lets Paperclip use local adapter sessions. Run the commands from PowerShell in the NeurOs checkout.
+Use host Node 24.15 or newer on the Node 24 line, Docker with its Linux engine running, and working host Claude Code and Codex CLIs. The pinned source declares Node 24.11 as its minimum, but some dependencies resolved by the npm package require 24.15 or newer. The host installation lets Paperclip use local adapter sessions. Run the commands from PowerShell in the NeurOs checkout.
 
 For a fresh retained database, create a private password and supply it for the container and Paperclip process. Keep the password outside Git and keep the same volume and password across restarts. Use a URL-safe random password.
 
@@ -22,6 +22,22 @@ npx --cache $pcCache --registry https://registry.npmjs.org --yes paperclipai@202
 ```
 
 On subsequent starts, use the same version and data directory with `run --no-repair --data-dir` instead of `onboard`. Keep the data directory private. Verify the actual URL printed on startup and confirm the service listens only on loopback.
+
+## Compose alternative
+
+The repository Compose file uses the matching published Paperclip build with authenticated access, a loopback web port and independent volumes for database and Paperclip state. This route is useful for verifying the server and storage without depending on host npm. Native adapters inside the container require their own supported login. The host Claude and Codex sessions are not shared.
+
+Create a private environment file outside the checkout with individual random values for `NEUROS_DB_PASSWORD`, `NEUROS_AUTH_SECRET` and `NEUROS_ACTION_SECRET`. Use the same file on subsequent starts. Each value can be generated with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
+
+```powershell
+$pcSecrets = Join-Path $env:LOCALAPPDATA 'NeurOs/compose.env'
+docker compose --env-file $pcSecrets config --quiet
+docker compose --env-file $pcSecrets up -d
+docker compose --env-file $pcSecrets ps
+Invoke-RestMethod http://localhost:33101/api/health
+```
+
+Follow the [pinned upstream first-admin instructions](https://github.com/paperclipai/paperclip/blob/39ab339c76103f7731d7c6a9e81910985f3516a5/doc/DOCKER.md) to finish authenticated setup. Keep bootstrap invites private. The initial image pull includes multiple gigabytes of layers.
 
 ## Verification order
 

@@ -3,9 +3,10 @@
 M0 is in progress. The owner authorized implementation and requested ongoing GitHub checkpoints on December 17, 2026. Pause custom development if no meaningful external report has run end to end by December 31, 2026.
 
 - DEV-000 completed the [pinned source assessment](docs/gap-analysis.md). Local behavioral tests are tracked under DEV-001 and DEV-003.
-- DEV-001 is in progress. Docker Desktop was started. PostgreSQL 17.12 is accepting connections in an isolated, loopback-only smoke container with a named volume. The smoke database uses trust authentication and is for this single-user bootstrap only. Use the password-based instance in the [local baseline guide](docs/local-baseline.md) for retained work.
-- Host Node v24.13.1 meets the pinned release requirement. Claude Code 2.1.304 and Codex CLI 0.177.4 both reported logged-in sessions. Model execution, tool access, billing and quotas remain unverified.
-- The first pinned npm launch failed with ECOMPROMISED (cache lock). A retry with a dedicated cache is underway. No Paperclip issue, run or review evidence has been established yet.
+- DEV-001 is in progress. PostgreSQL 17.12 returned the test marker `neuros-m0` from the named volume after a Docker container restart. The loopback smoke DB uses trust authentication. The retained Compose profile uses password authentication and internal database networking.
+- Claude Code 2.1.304 and Codex CLI 0.177.4 both completed a one-turn host model call and returned their expected markers. Adapter-level execution, tool access, billing and quotas remain open.
+- The host launch hit an npm cache lock. Retrying with an isolated cache progressed to downloading the server package. Node v24.13.1 meets the source floor, but npm resolved packages that require Node v24.15 or newer on the Node 24 line.
+- The digest-pinned Compose profile passes configuration validation. The pinned Paperclip image is downloading. Paperclip health, migration, project registration, adapter runs and review are pending.
 
 ## Next bounded action
 

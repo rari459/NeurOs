@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: paperclip
+      POSTGRES_DB: paperclip
+      POSTGRES_PASSWORD: ${NEUROS_DB_PASSWORD:?Set a URL-safe database password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, paperclip, -d, paperclip]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  paperclip:
+    image: ghcr.io/paperclipai/paperclip:sha-39ab339c76103f7731d7c6a9e81910985f3516a5@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://paperclip:${NEUROS_DB_PASSWORD}@db:5432/paperclip
+      HOST: 0.0.0.0
+      PORT: "3100"
+      SERVE_UI: "true"
+      PAPERCLIP_HOME: /paperclip
+      PAPERCLIP_DEPLOYMENT_MODE: authenticated
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+      PAPERCLIP_PUBLIC_URL: http://localhost:${NEUROS_PAPERCLIP_PORT:-33101}
+      BETTER_AUTH_SECRET: ${NEUROS_AUTH_SECRET:?Set an independent session signing secret}
+      PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${NEUROS_ACTION_SECRET:?Set an independent tool action signing secret}
+    ports:
+      - "127.0.0.1:${NEUROS_PAPERCLIP_PORT:-33101}:3100"
+    volumes:
+      - paperclip:/paperclip
+    stop_grace_period: 90s
+
+volumes:
+  postgres:
+  paperclip:
