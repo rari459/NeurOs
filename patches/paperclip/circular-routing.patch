@@ -1,6 +1,6 @@
 --- a/src/policy.ts
 +++ b/src/policy.ts
-@@ -116,8 +116,7 @@
+@@ -116,15 +116,13 @@
      return evaluate(pinned, false) ? { kind: "selected", memberId: pinned.member.id } : exhausted(skipped, readyTimes, now);
    }
  
@@ -10,6 +10,15 @@
    for (const id of rotation(request.memberOrder, request.lastMemberId)) {
      const candidate = offered.get(id);
      if (!candidate) { skipped[id] = "Not available for this agent"; continue; }
+-    const usage = evaluate(candidate, true);
+-    if (usage) (usage.known || threshold === null ? withHeadroom : unknown).push(id);
++    if (evaluate(candidate, true) && memberId === undefined) memberId = id;
+   }
+-  const memberId = withHeadroom[0] ?? unknown[0];
++
+   if (memberId) return { kind: "selected", memberId, ...(Object.keys(skipped).length ? { skipped } : {}) };
+   if (!request.candidates.length) return { kind: "unavailable", skipped };
+   return exhausted(skipped, readyTimes, now);
 --- a/tests/policy.spec.ts
 +++ b/tests/policy.spec.ts
 @@ -54,11 +54,25 @@

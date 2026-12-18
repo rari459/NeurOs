@@ -12,12 +12,12 @@ index 9fbd89c3..dbaea7d8 100644
      effort: z.string().trim().min(1).max(32).optional(),
    }).strict(),
 diff --git a/server/src/__tests__/ai-connection-router.test.ts b/server/src/__tests__/ai-connection-router.test.ts
-index 6f6ca01f..edaafc85 100644
+index 6f6ca01f..c91f4338 100644
 --- a/server/src/__tests__/ai-connection-router.test.ts
 +++ b/server/src/__tests__/ai-connection-router.test.ts
-@@ -186,6 +186,57 @@ describe("durable, authorized connection routing", () => {
-     const pins = await db.select().from(aiConnectionTaskPins).where(eq(aiConnectionTaskPins.poolId, pool.id)); expect(pins).toHaveLength(9);
-     const [cursor] = await db.select().from(aiConnectionRouterCursors).where(eq(aiConnectionRouterCursors.poolId, pool.id)); expect(cursor?.version).toBe(9);
+@@ -555,6 +555,78 @@ describe("durable, authorized connection routing", () => {
+       const [secret] = await db.select().from(companySecrets).where(and(eq(companySecrets.companyId, companyId), eq(companySecrets.id, ref.secretId))); expect(secret!.aiSessionEpoch).toBeGreaterThan(0);
+     } finally { await first.cleanup(); }
    });
 +  it("rotates Codex, Claude and Antigravity and preserves all three task pins", async () => {
 +    const account = await aiConnectionService(db).save(companyId, "alice", {
@@ -50,6 +50,9 @@ index 6f6ca01f..edaafc85 100644
 +    const googleTask = tasks[2]!;
 +    const persisted = await resolve(pool.id, googleTask);
 +    await expect(resolve(pool.id, googleTask, { persisted })).resolves.toEqual(persisted);
++    await expect(resolve(pool.id, googleTask, {
++      persisted: { ...persisted, runtimeConfig: { ...persisted.runtimeConfig, model: "gemini-4-neon-high" } },
++    })).rejects.toThrow("Persisted pool allocation is inconsistent");
 +    await expect(resolve(pool.id, googleTask, { adapterType: "codex_local", persisted }))
 +      .rejects.toThrow("Pool member is incompatible with this harness");
 +    await expect(resolve(pool.id, googleTask, { adapterType: "codex_local" }))
@@ -67,12 +70,30 @@ index 6f6ca01f..edaafc85 100644
 +    }
 +    const [cursor] = await db.select().from(aiConnectionRouterCursors).where(eq(aiConnectionRouterCursors.poolId, pool.id));
 +    expect(cursor?.version).toBe(3);
++    expect((await resolve(pool.id, "advance-codex")).memberId).toBe(members[0]!.id);
++    expect((await resolve(pool.id, "advance-claude")).memberId).toBe(members[1]!.id);
++    const observedAt = new Date();
++    const reset = new Date(observedAt.getTime() + 60 * 60_000).toISOString();
++    await db.insert(heartbeatRuns).values({
++      id: randomUUID(), companyId, agentId, invocationSource: "on_demand", status: "failed",
++      startedAt: observedAt, finishedAt: observedAt, errorCode: "native_provider_usage_limit",
++      contextSnapshot: { aiConnection: { grantId: antigravity.binding.grantId } },
++      resultJson: { retryNotBefore: reset },
++    });
++    proposal.mockImplementationOnce((_plugin, _method, request) => {
++      const google = request.candidates.find(candidate => candidate.member.id === antigravity.id);
++      expect(google?.usage?.limits).toMatchObject([{ limitReached: true, resetsAt: reset }]);
++      return defaultProposal(_plugin, _method, {
++        ...request, candidates: request.candidates.filter(candidate => candidate !== google),
++      });
++    });
++    await expect(resolve(pool.id, "after-google-quota")).resolves.toMatchObject({ memberId: members[0]!.id });
 +    expect(poolMemberRuntimeConfig(antigravity, "paperclip_runner", { model: "openrouter/other" }))
 +      .toEqual({ config: antigravity.profile, notes: ["Model override is unavailable for this member; using its default."] });
 +  });
-   it("rolls back both pin and cursor on a failure during commit", async () => {
-     const pool = await makePool();
-     await db.execute(`CREATE FUNCTION fixture_router_crash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture commit crash'; END $$`);
+ });
+ 
+ 
 diff --git a/server/src/routes/agents.ts b/server/src/routes/agents.ts
 index 0248424f..8bcec82b 100644
 --- a/server/src/routes/agents.ts
@@ -92,10 +113,18 @@ index 0248424f..8bcec82b 100644
            try { poolMemberRuntimeConfig({ ...member, profile: { ...member.profile, model: model.id } }, type); catalog.set(model.id, model); } catch { /* Only qualified profiles belong in the pool catalog. */ }
          }
 diff --git a/server/src/services/ai-connection-router.ts b/server/src/services/ai-connection-router.ts
-index 61bfdac9..d117544b 100644
+index 61bfdac9..413cc0d2 100644
 --- a/server/src/services/ai-connection-router.ts
 +++ b/server/src/services/ai-connection-router.ts
-@@ -24,6 +24,15 @@ export class AiConnectionPoolExhausted extends Error {
+@@ -9,6 +9,7 @@ import { models as grokModels, grokLocalReasoningEffortsForModel } from "@paperc
+ import { aiConnectionService } from "./ai-connections.js";
+ import { instanceSettingsService } from "./instance-settings.js";
+ import { logActivity } from "./activity-log.js";
++import { agentProviderLimitCooldown } from "./native-runtime/native-startup-retry.js";
+ import { forbidden, notFound, conflict, unprocessable } from "../errors.js";
+ import type { PluginWorkerManager } from "./plugin-worker-manager.js";
+ import { resolvePaperclipRunnerProviderProfile, resolvePaperclipRunnerNativeProviderInput } from "./native-runtime/provider-profile.js";
+@@ -24,6 +25,15 @@ export class AiConnectionPoolExhausted extends Error {
    constructor(readonly retryAt: string, readonly poolId: string) { super("All eligible pool accounts are over their usage limit. Waiting for usage to reset."); }
  }
  
@@ -111,7 +140,7 @@ index 61bfdac9..d117544b 100644
  /** Routing can override provider/model only, never environment, permissions, or instructions. */
  export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterType: string, overrides: Record<string, unknown> = {}) {
    const notes: string[] = [];
-@@ -32,13 +41,20 @@ export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterT
+@@ -32,13 +42,20 @@ export function poolMemberRuntimeConfig(member: AiConnectionPoolMember, adapterT
    const expected = provider === "openai" ? profile.provider === "codex"
      : provider === "anthropic" ? profile.provider === "acpx" && profile.acpxAgent === "claude"
      : provider === "xai" ? profile.provider === "acpx" && profile.acpxAgent === "grok"
@@ -133,18 +162,64 @@ index 61bfdac9..d117544b 100644
      if (!isAiConnectionCompatible(member.binding, adapterType, config.model, config.provider, config.acpxAgent)) throw unprocessable("Pool member is incompatible with this harness");
      if (adapterType === "paperclip_runner") {
        const resolved = resolvePaperclipRunnerProviderProfile(config);
-@@ -214,6 +230,9 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+@@ -205,6 +222,27 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+     } finally { if (timer) clearTimeout(timer); }
+   }
+ 
++  /** Google has no account usage endpoint here. Apply only the agent's own
++   * provider-reported limit evidence for this grant and ordinary ACP quota. */
++  async function antigravityUsage(member: AiConnectionPoolMember, companyId: string, agentId: string): Promise<AiConnectionUsage | undefined> {
++    const now = new Date();
++    const { grantId, connectionId, method } = member.binding;
++    const cooldown = await agentProviderLimitCooldown(db, {
++      companyId, agentId, credential: { kind: "grants", grantIds: [grantId] }, now,
++    });
++    if (!cooldown) return undefined;
++    return {
++      connectionId, grantId, provider: "google", method, status: "ok", checkedAt: now.toISOString(),
++      source: "native_provider_limit", planType: null, overage: null,
++      limits: [{
++        id: "native_provider_limit", label: "Recorded provider limit", scope: null,
++        windowDurationSeconds: null, resetsAt: cooldown.resetAt.toISOString(),
++        usedPercent: null, remainingPercent: null, used: null, limit: null, remaining: null,
++        unit: null, limitReached: true, allowed: null,
++      }],
++    };
++  }
++
+   async function resolve(input: { companyId: string; poolId: string; agentId: string; userId: string | null; adapterType: string; taskKey: string; overrides?: Record<string, unknown>; existingGrantId?: string; requireExisting?: boolean; persisted?: AiConnectionRouterSelection }) {
+     const pinWhere = and(eq(aiConnectionTaskPins.companyId, input.companyId), eq(aiConnectionTaskPins.poolId, input.poolId), eq(aiConnectionTaskPins.agentId, input.agentId), eq(aiConnectionTaskPins.taskKey, input.taskKey));
+     const validateSelection = async (selection: AiConnectionRouterSelection, client = db) => aiConnectionService(client).select({ companyId: input.companyId, agentId: input.agentId, userId: input.userId, adapterType: input.adapterType, binding: selection.binding, model: selection.runtimeConfig.model, runnerProvider: selection.runtimeConfig.provider, acpxAgent: selection.runtimeConfig.acpxAgent });
+@@ -214,6 +252,12 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
        // Uninstall can remove the virtual connection. Server-owned native recovery
        // evidence still authorizes the original concrete selection, never a new one.
        if (pin && (pin.selection.memberId !== input.persisted.memberId || JSON.stringify(pin.selection.binding) !== JSON.stringify(input.persisted.binding))) throw unprocessable("Persisted pool allocation is inconsistent");
 +      if (input.persisted.binding.provider === "google") {
 +        assertAntigravityPoolRuntime(input.adapterType, input.persisted.runtimeConfig);
++        if (pin && input.persisted.runtimeConfig.model !== pin.member.profile.model) {
++          throw unprocessable("Persisted pool allocation is inconsistent");
++        }
 +      }
        await validateSelection(input.persisted);
        return input.persisted;
      }
+@@ -248,7 +292,13 @@ export function aiConnectionRouterService(db: Db, workerManager?: PluginWorkerMa
+       }
+       if (pool.mode === "usage_aware" && input.userId) {
+         // At most four provider calls at once; the shared deadline bounds the whole pool.
+-        for (let i = 0; i < candidates.length && Date.now() < deadline; i += 4) await Promise.all(candidates.slice(i, i + 4).map(async (candidate) => { candidate.usage = await probe(candidate.member, input.companyId, input.userId!, deadline); }));
++        for (let i = 0; i < candidates.length && Date.now() < deadline; i += 4) {
++          await Promise.all(candidates.slice(i, i + 4).map(async (candidate) => {
++            candidate.usage = candidate.member.binding.provider === "google"
++              ? await antigravityUsage(candidate.member, input.companyId, input.agentId)
++              : await probe(candidate.member, input.companyId, input.userId!, deadline);
++          }));
++        }
+       }
+       const authorizedPool = { ...pool, members: candidates.map((candidate) => candidate.member) };
+       const result = await workerManager.call(plugin.id, "routeAiConnection", { companyId: input.companyId, pool: authorizedPool, memberOrder: pool.members.map((member) => member.id), agentId: input.agentId, taskKey: input.taskKey, lastMemberId: cursor.lastMemberId, cursorVersion: cursor.version, ...(pin ? { pinnedMemberId: pin.member.id } : {}), candidates, now: new Date().toISOString() }, 5000);
 diff --git a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx b/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
-index 752dd263..e2554f2c 100644
+index 752dd263..46371031 100644
 --- a/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
 +++ b/ui/src/components/ai-connections/AiConnectionPoolConnector.tsx
 @@ -35,6 +35,7 @@ function memberOf(account: AiManagedConnectionSummary): AiConnectionPoolMember {
@@ -202,7 +277,7 @@ index 752dd263..e2554f2c 100644
            <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.mode === "usage_aware"} onCheckedChange={checked => setDraft({ ...draft, mode: checked ? "usage_aware" : "round_robin" })} />Skip connections near their usage limit</label>
            {draft.mode === "usage_aware" && <label className="flex items-center gap-3 text-sm">Skip at<Input className="w-20" aria-label="Usage threshold" type="number" min={1} max={100} step={1} value={draft.thresholdPercent} onChange={event => setDraft({ ...draft, thresholdPercent: Number(event.target.value) })} />% usage</label>}
 -          {draft.members.map((member, index) => <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
-+          {draft.members.filter(member => member.binding.provider !== "google").map((member, index) => <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
++          {draft.members.map((member, index) => member.binding.provider === "google" ? null : <div key={member.id} className="space-y-2"><p className={cn("text-sm font-medium", ANALYTICS_MASK_CLASS)}>{accounts.find(account => account.id === member.binding.connectionId && account.grantId === member.binding.grantId)?.name ?? "Connection unavailable"}</p><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs text-muted-foreground">Model<Input aria-label={`Model for connection ${index + 1}`} value={member.profile.model} onChange={event => setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...row.profile, model: event.target.value } } : row) })} /></label><label className="space-y-1 text-xs text-muted-foreground">Effort (optional)<Input aria-label={`Effort for connection ${index + 1}`} value={member.profile.effort ?? ""} onChange={event => { const { effort: _old, ...profile } = member.profile; setDraft({ ...draft, members: draft.members.map(row => row.id === member.id ? { ...row, profile: { ...profile, ...(event.target.value.trim() ? { effort: event.target.value.trim() } : {}) } } : row) }); }} /></label></div></div>)}
          </fieldset></details>
          <section aria-labelledby="pool-used-by" className="space-y-3">
            <h2 id="pool-used-by" className="text-sm font-semibold">Used by</h2>
