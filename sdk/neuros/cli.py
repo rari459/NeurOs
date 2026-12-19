@@ -429,3 +429,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if cmd == "status":
         sys.exit(cmd_status(opts["limit"], opts["project"], as_json))
+
+
+if __name__ == "__main__":
+    main()
