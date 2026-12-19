@@ -631,15 +631,16 @@
     }
 
     function computeStats(list) {
-      const active = list.filter(i => i.status !== "cancelled");
-      const done = active.filter(i => i.status === "done").length;
-      const inFlight = active.filter(i => ["in_progress", "in_review"].includes(i.status)).length;
-      const blocked = active.filter(i => i.status === "blocked").length;
-      const left = active.filter(i => ["todo", "backlog"].includes(i.status)).length;
+      const committed = list.filter(i => !["cancelled", "backlog"].includes(i.status));
+      const done = committed.filter(i => i.status === "done").length;
+      const inFlight = committed.filter(i => ["in_progress", "in_review"].includes(i.status)).length;
+      const blocked = committed.filter(i => i.status === "blocked").length;
+      const left = committed.filter(i => i.status === "todo").length;
+      const backlog = list.filter(i => i.status === "backlog").length;
       const cancelled = list.filter(i => i.status === "cancelled").length;
-      const total = active.length;
+      const total = committed.length;
       const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-      return { total, done, inFlight, blocked, left, cancelled, pct, remainingTotal: inFlight + blocked + left };
+      return { total, done, inFlight, blocked, left, backlog, cancelled, pct, remainingTotal: inFlight + blocked + left };
     }
 
     function render() {
@@ -743,7 +744,7 @@
             <div class="proj-top">
               <div>
                 <div class="proj-name">${esc(bucket.name)}</div>
-                <div style="font-size:12px;color:var(--muted);">${st.done} of ${st.total} tasks completed${st.cancelled ? ` · ${st.cancelled} cancelled` : ""}</div>
+                <div style="font-size:12px;color:var(--muted);">${st.done} of ${st.total} tasks completed${st.backlog ? ` · ${st.backlog} backlog` : ""}${st.cancelled ? ` · ${st.cancelled} cancelled` : ""}</div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
                 ${bucket.id !== "UNASSIGNED" ? `<button class="btn btn-sm" onclick="event.stopPropagation(); openNewTaskForProject('${bucket.id}')">+ Task</button>` : ""}
@@ -803,11 +804,11 @@
         return i.project_id === selectedProjectId;
       });
       const counts = {
-        remaining: projScoped.filter(i => !["done", "cancelled"].includes(i.status)).length,
+        remaining: projScoped.filter(i => !["done", "cancelled", "backlog"].includes(i.status)).length,
         in_flight: projScoped.filter(i => ["in_progress", "in_review"].includes(i.status)).length,
         done: projScoped.filter(i => i.status === "done").length,
         blocked: projScoped.filter(i => i.status === "blocked").length,
-        backlog: projScoped.filter(i => ["backlog", "todo"].includes(i.status)).length,
+        backlog: projScoped.filter(i => i.status === "backlog").length,
         all: projScoped.length,
       };
 
@@ -818,11 +819,11 @@
       // Filtered issues table
       const q = searchQuery.toLowerCase();
       const filtered = projScoped.filter(i => {
-        if (activeFilter === "remaining" && ["done", "cancelled"].includes(i.status)) return false;
+        if (activeFilter === "remaining" && ["done", "cancelled", "backlog"].includes(i.status)) return false;
         if (activeFilter === "in_flight" && !["in_progress", "in_review"].includes(i.status)) return false;
         if (activeFilter === "done" && i.status !== "done") return false;
         if (activeFilter === "blocked" && i.status !== "blocked") return false;
-        if (activeFilter === "backlog" && !["backlog", "todo"].includes(i.status)) return false;
+        if (activeFilter === "backlog" && i.status !== "backlog") return false;
         if (q) {
           const hay = `${i.identifier} ${i.title} ${i.assignee_name || ""} ${i.project_name || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
