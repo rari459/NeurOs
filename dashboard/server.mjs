@@ -582,21 +582,21 @@ async function postBoardResumeComment(issueId, message) {
   }
 }
 
-async function clearTaskExecutionLock(issueId, agentId, nextStatus = "todo") {
+async function clearTaskExecutionLock(issueId, agentId, nextStatus = "todo", forceStatus = false) {
   await runSqlJson(`
     BEGIN;
     DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(issueId)};
     DELETE FROM agent_task_sessions WHERE task_key = ${sqlLiteral(issueId)};
     UPDATE heartbeat_runs
       SET status = 'cancelled', error = 'Structural auto-healer cleared stale retry to rotate provider', updated_at = now()
-      WHERE context_snapshot->>'issueId' = ${sqlLiteral(issueId)} AND status = 'scheduled_retry';
+      WHERE context_snapshot->>'issueId' = ${sqlLiteral(issueId)} AND status IN ('scheduled_retry', 'queued');
     UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
       WHERE id = ${sqlLiteral(agentId)}::uuid AND status = 'error';
     UPDATE issues
       SET execution_run_id = NULL,
           checkout_run_id = NULL,
           execution_locked_at = NULL,
-          status = CASE WHEN status = 'blocked' THEN ${sqlLiteral(nextStatus)} ELSE status END,
+          status = CASE WHEN ${forceStatus ? "TRUE" : "status = 'blocked'"} THEN ${sqlLiteral(nextStatus)} ELSE status END,
           updated_at = now()
       WHERE id = ${sqlLiteral(issueId)}::uuid;
     COMMIT;
@@ -693,10 +693,125 @@ async function runAutoHealSweep() {
                   AND r.status IN ('running', 'queued', 'scheduled_retry')
               )
           ) s
+        ), '[]'::json),
+        'thrashingTasks', COALESCE((
+          SELECT json_agg(t) FROM (
+            SELECT
+              i.id,
+              i.identifier,
+              i.title,
+              i.status,
+              i.assignee_agent_id,
+              a.name AS assignee_name,
+              i.parent_id,
+              p.identifier AS parent_identifier,
+              pa.name AS parent_assignee_name,
+              (
+                SELECT count(*) FROM (
+                  SELECT r.status
+                  FROM heartbeat_runs r
+                  WHERE r.context_snapshot->>'issueId' = i.id::text
+                    AND r.status IN ('succeeded', 'failed', 'timed_out')
+                    AND r.created_at > COALESCE(
+                      (
+                        SELECT max(c.created_at)
+                        FROM issue_comments c
+                        WHERE c.issue_id = i.id
+                          AND c.body LIKE 'Structural auto-healer escalation:%'
+                      ),
+                      to_timestamp(0)
+                    )
+                  ORDER BY r.created_at DESC
+                  LIMIT 3
+                ) recent
+                WHERE recent.status IN ('failed', 'timed_out')
+              ) AS recent_consecutive_failures
+            FROM issues i
+            JOIN agents a ON a.id = i.assignee_agent_id
+            LEFT JOIN issues p ON p.id = i.parent_id
+            LEFT JOIN agents pa ON pa.id = p.assignee_agent_id
+            WHERE i.status IN ('todo', 'in_progress')
+              AND a.name <> 'NeurOs Lead'
+              AND a.status <> 'terminated'
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_thread_interactions iti
+                WHERE iti.issue_id = i.id
+                  AND iti.status = 'pending'
+                  AND iti.resolved_at IS NULL
+                  AND iti.dismissed_at IS NULL
+              )
+              AND (
+                SELECT count(*) FROM (
+                  SELECT r.status
+                  FROM heartbeat_runs r
+                  WHERE r.context_snapshot->>'issueId' = i.id::text
+                    AND r.status IN ('succeeded', 'failed', 'timed_out')
+                    AND r.created_at > COALESCE(
+                      (
+                        SELECT max(c.created_at)
+                        FROM issue_comments c
+                        WHERE c.issue_id = i.id
+                          AND c.body LIKE 'Structural auto-healer escalation:%'
+                      ),
+                      to_timestamp(0)
+                    )
+                  ORDER BY r.created_at DESC
+                  LIMIT 3
+                ) recent
+                WHERE recent.status IN ('failed', 'timed_out')
+              ) >= 3
+          ) t
         ), '[]'::json)
       )::text;
     `);
     if (!snapshot) return;
+
+    // 0. Repeated-failure escalation (3+ consecutive failed/timed_out runs -> pause & escalate to NeurOs Lead)
+    if (snapshot.leadId) {
+      for (const item of snapshot.thrashingTasks || []) {
+        if (!canHeal(`escalate:${item.id}`, 2)) continue;
+        const hasLeadParent = Boolean(item.parent_id && item.parent_assignee_name === "NeurOs Lead");
+        if (hasLeadParent) {
+          await clearTaskExecutionLock(item.id, item.assignee_agent_id, "backlog", true);
+          await runSqlJson(`
+            UPDATE issues
+            SET assignee_agent_id = NULL, updated_at = now()
+            WHERE id = ${sqlLiteral(item.id)}::uuid;
+            SELECT 'true'::text;
+          `);
+          await postBoardResumeComment(
+            item.id,
+            `Structural auto-healer escalation: ${item.identifier} failed ${item.recent_consecutive_failures} consecutive runs without completing. Paused in backlog and escalated to NeurOs Lead on ${item.parent_identifier} to decompose into smaller (<=5 min) slices.`
+          );
+          await runSqlJson(`
+            UPDATE issues SET updated_at = now() WHERE id = ${sqlLiteral(item.parent_id)}::uuid;
+            SELECT 'true'::text;
+          `);
+          const res = await postBoardResumeComment(
+            item.parent_id,
+            `NeurOs Lead escalation: child task ${item.identifier} ("${item.title}") failed ${item.recent_consecutive_failures} consecutive runs and was paused in backlog. Please inspect its workspace/state, split it into smaller granular child tasks (each completable in under 5 minutes), cancel or repurpose ${item.identifier}, and set the first unblocked slice to todo for NeurOs Implementer.`
+          );
+          if (res.ok) {
+            recordHeal(item.id, `Escalated thrashing ${item.identifier} (${item.recent_consecutive_failures} fails) -> NeurOs Lead on ${item.parent_identifier}`);
+          }
+        } else {
+          await clearTaskExecutionLock(item.id, item.assignee_agent_id, "todo", true);
+          await runSqlJson(`
+            UPDATE issues
+            SET assignee_agent_id = ${sqlLiteral(snapshot.leadId)}::uuid, updated_at = now()
+            WHERE id = ${sqlLiteral(item.id)}::uuid;
+            SELECT 'true'::text;
+          `);
+          const res = await postBoardResumeComment(
+            item.id,
+            `Structural auto-healer escalation: ${item.identifier} failed ${item.recent_consecutive_failures} consecutive runs without completing. Reassigned to NeurOs Lead — please inspect its workspace/state, decompose it into smaller granular child tasks (each completable in under 5 minutes), and assign the first unblocked slice to NeurOs Implementer.`
+          );
+          if (res.ok) {
+            recordHeal(item.id, `Escalated standalone thrashing ${item.identifier} (${item.recent_consecutive_failures} fails) -> NeurOs Lead`);
+          }
+        }
+      }
+    }
 
     // 1. Recover any blocked task that has NO open human interaction (bounded to 3 heals/hour)
     for (const item of snapshot.recoverableBlocked || []) {
