@@ -54,6 +54,7 @@ function runSqlJson(sql) {
         "paperclip",
         "-d",
         "paperclip",
+        "-q",
         "-t",
         "-A",
         "-v",
