@@ -1,13 +1,17 @@
 --- a/src/policy.ts
 +++ b/src/policy.ts
-@@ -116,15 +116,13 @@
+@@ -116,15 +116,16 @@
      return evaluate(pinned, false) ? { kind: "selected", memberId: pinned.member.id } : exhausted(skipped, readyTimes, now);
    }
  
 -  const withHeadroom: string[] = [];
 -  const unknown: string[] = [];
+-  for (const id of rotation(request.memberOrder, request.lastMemberId)) {
 +  let memberId: string | undefined;
-   for (const id of rotation(request.memberOrder, request.lastMemberId)) {
++  const order = request.pool.mode === "usage_aware"
++    ? request.memberOrder
++    : rotation(request.memberOrder, request.lastMemberId);
++  for (const id of order) {
      const candidate = offered.get(id);
      if (!candidate) { skipped[id] = "Not available for this agent"; continue; }
 -    const usage = evaluate(candidate, true);
@@ -21,30 +25,32 @@
    return exhausted(skipped, readyTimes, now);
 --- a/tests/policy.spec.ts
 +++ b/tests/policy.spec.ts
-@@ -54,11 +54,25 @@
+@@ -54,11 +54,28 @@
      expect(result.skipped?.["member-a"]).toBe(skip);
    });
  
 -  it("orders unknown usage after known headroom but never treats it as exhausted or as 0 %", () => {
-+  it("keeps unknown usage in its circular position", () => {
++  it("keeps unknown usage in its priority position", () => {
      const unknownFirst = [candidate("member-a"), candidate("member-b", [limit(50)])];
--    expect(routeAiConnection(request(unknownFirst, { memberOrder: ids.slice(0, 2) }), new Map())).toEqual({ kind: "selected", memberId: "member-b" });
-+    expect(routeAiConnection(request(unknownFirst, { memberOrder: ids.slice(0, 2) }), new Map())).toEqual({ kind: "selected", memberId: "member-a" });
+-    expect(routeAiConnection(unknownFirst, new Map())).toEqual({ kind: "selected", memberId: "member-b" });
++    expect(routeAiConnection(unknownFirst, new Map())).toEqual({ kind: "selected", memberId: "member-a" });
      const failedProbe = { ...candidate("member-a", []), usage: { ...candidate("member-a", [])!.usage!, status: "error" as const } };
      expect(routeAiConnection(request([failedProbe, candidate("member-b", [limit(95)])], { memberOrder: ids.slice(0, 2) }), new Map())).toMatchObject({ kind: "selected", memberId: "member-a" });
 +  });
 +
-+  it("wraps to Antigravity and skips it after a learned quota failure", () => {
++  it("uses strict priority order (Antigravity -> Codex -> Claude) until error or quota", () => {
 +    const [google, codex, claude] = [
 +      candidate("member-a"),
 +      candidate("member-b", [limit(0)]),
 +      candidate("member-c", [limit(10)]),
 +    ];
-+    const afterClaude = request([google, codex, claude], { lastMemberId: "member-c" });
-+    expect(routeAiConnection(afterClaude, new Map())).toEqual({ kind: "selected", memberId: "member-a" });
-+    expect(routeAiConnection(afterClaude, new Map([cooling("member-a", 30)])))
++    const afterGoogle = request([google, codex, claude], { lastMemberId: "member-a" });
++    expect(routeAiConnection(afterGoogle, new Map())).toEqual({ kind: "selected", memberId: "member-a" });
++    expect(routeAiConnection(afterGoogle, new Map([cooling("member-a", 30)])))
 +      .toMatchObject({ kind: "selected", memberId: "member-b" });
-+    expect(routeAiConnection(afterClaude, new Map([cooling("member-a", -1)])))
++    expect(routeAiConnection(afterGoogle, new Map([cooling("member-a", 30), cooling("member-b", 30)])))
++      .toMatchObject({ kind: "selected", memberId: "member-c" });
++    expect(routeAiConnection(afterGoogle, new Map([cooling("member-a", -1)])))
 +      .toEqual({ kind: "selected", memberId: "member-a" });
    });
  
