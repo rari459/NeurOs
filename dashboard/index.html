@@ -36,7 +36,7 @@
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(11, 15, 23, 0.9);
+      background: rgba(11, 15, 23, 0.92);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       padding: 14px 24px;
@@ -46,16 +46,8 @@
       gap: 16px;
       flex-wrap: wrap;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .brand h1 {
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -73,17 +65,14 @@
     .pill-purple { background: rgba(192,132,252,0.14); color: #d8b4fe; border-color: rgba(192,132,252,0.3); }
     .pill-muted { background: rgba(139,155,180,0.12); color: var(--muted); border-color: rgba(139,155,180,0.22); }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .dot-pulse { animation: pulse 1.6s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    button, select, input, textarea {
-      font: inherit;
-      color: var(--text);
-    }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    button, select, input, textarea { font: inherit; color: var(--text); }
     .btn {
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -98,11 +87,7 @@
       gap: 6px;
     }
     .btn:hover { border-color: var(--accent); background: #1e2942; }
-    .btn-primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
     .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
 
@@ -115,19 +100,136 @@
       gap: 20px;
     }
 
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
+    /* Live working-now banner */
+    .now-working {
+      background: linear-gradient(135deg, rgba(56,189,248,0.10), rgba(99,102,241,0.10));
+      border: 1px solid rgba(56,189,248,0.32);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
-    .kpi {
+    .now-working.idle {
+      background: var(--surface);
+      border-color: var(--border);
+    }
+    .now-working-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .now-working-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--blue);
+    }
+    .now-working.idle .now-working-title { color: var(--muted); }
+    .active-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 10px;
+    }
+    .active-card {
+      background: rgba(11,15,23,0.75);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    /* Project progress cards */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .section-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .projects-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+    }
+    .project-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 16px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .project-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .project-card.selected {
+      border-color: var(--accent);
+      background: #161f33;
+      box-shadow: 0 0 0 1px rgba(99,102,241,0.45);
+    }
+    .proj-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .proj-name { font-size: 16px; font-weight: 700; }
+    .proj-pct { font-size: 24px; font-weight: 800; color: var(--green); letter-spacing: -0.02em; }
+    .progress-bar {
+      height: 10px;
+      width: 100%;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      border: 1px solid var(--border);
+    }
+    .seg-done { background: var(--green); }
+    .seg-active { background: var(--blue); }
+    .seg-left { background: var(--amber); }
+    .seg-blocked { background: var(--red); }
+
+    .proj-stats {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .proj-stats span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    .proj-preview {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+    }
+    .proj-preview-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .proj-preview-row .muted { color: var(--muted); }
 
     .top-panels {
       display: grid;
@@ -156,13 +258,7 @@
     .card-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
     .card-body { padding: 14px 16px; }
 
-    .pool-chain {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 10px;
-    }
+    .pool-chain { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .pool-member {
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -173,14 +269,7 @@
     .pool-member .provider { font-weight: 600; display: block; }
     .pool-member .model { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
     .arrow { color: var(--muted); font-weight: 700; }
-    .pool-meta {
-      margin-top: 10px;
-      font-size: 12px;
-      color: var(--muted);
-      display: flex;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
+    .pool-meta { margin-top: 10px; font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
 
     .agent-list { display: flex; flex-direction: column; gap: 8px; }
     .agent-row {
@@ -197,13 +286,7 @@
     .agent-info { display: flex; flex-direction: column; }
     .agent-sub { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 
-    .toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .tab {
       background: transparent;
@@ -232,7 +315,7 @@
     tr:hover td { background: rgba(99,102,241,0.04); }
     .issue-id { font-weight: 700; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
     .issue-title { font-weight: 500; }
-    .issue-sub { font-size: 12px; color: var(--muted); margin-top: 3px; max-width: 520px; }
+    .issue-sub { font-size: 12px; color: var(--muted); margin-top: 3px; max-width: 480px; }
     .retry-note { font-size: 11px; color: #fbbf24; margin-top: 4px; }
 
     select.inline-select {
@@ -245,7 +328,7 @@
     }
     .row-actions { display: flex; gap: 6px; white-space: nowrap; }
 
-    .runs-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; }
+    .runs-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
     .run-item {
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -310,7 +393,7 @@
 <body>
   <header>
     <div class="brand">
-      <h1>NeurOs · Paperclip Queue</h1>
+      <h1>NeurOs · Project &amp; Queue Dashboard</h1>
       <span id="healthBadge" class="pill pill-muted"><span class="dot"></span>Connecting…</span>
       <span id="lastUpdated" style="font-size:12px;color:var(--muted)"></span>
     </div>
@@ -325,8 +408,51 @@
   </header>
 
   <main>
-    <section class="kpi-grid" id="kpiGrid"></section>
+    <!-- Live Working Now Strip -->
+    <section class="now-working" id="nowWorking"></section>
 
+    <!-- Projects Overview & Completion Rates -->
+    <section>
+      <div class="section-head">
+        <div>
+          <span class="section-title">Projects &amp; Completion</span>
+          <span id="overallSummary" style="margin-left:10px;font-size:13px;color:var(--muted)"></span>
+        </div>
+        <div id="projectFilterReset"></div>
+      </div>
+      <div class="projects-grid" id="projectsGrid"></div>
+    </section>
+
+    <!-- Project Task Queue -->
+    <section class="card">
+      <div class="card-header">
+        <div class="toolbar" style="width:100%">
+          <div class="tabs" id="filterTabs"></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="inline-select" id="projectSelectFilter" style="padding:6px 10px;font-size:13px;"></select>
+            <input class="search-input" id="searchInput" placeholder="Filter by NEU-ID, title, or agent…" />
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Task &amp; Latest Activity</th>
+              <th>Project</th>
+              <th>Status</th>
+              <th>Assignee</th>
+              <th>Updated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="issuesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Pool & Agents -->
     <section class="top-panels">
       <div class="card">
         <div class="card-header">
@@ -341,8 +467,8 @@
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title">Agents</div>
-          <span style="font-size:12px;color:var(--muted)">Live runtime status</span>
+          <div class="card-title">Active Agents</div>
+          <span style="font-size:12px;color:var(--muted)">Pooled 2-agent flywheel</span>
         </div>
         <div class="card-body">
           <div class="agent-list" id="agentList"></div>
@@ -350,33 +476,10 @@
       </div>
     </section>
 
+    <!-- Recent Runs -->
     <section class="card">
       <div class="card-header">
-        <div class="toolbar" style="width:100%">
-          <div class="tabs" id="filterTabs"></div>
-          <input class="search-input" id="searchInput" placeholder="Filter by NEU-ID, title, or agent…" />
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Task &amp; Latest Activity</th>
-              <th>Status</th>
-              <th>Assignee</th>
-              <th>Updated</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="issuesBody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header">
-        <div class="card-title">Recent Runs &amp; Quota Retries</div>
+        <div class="card-title">Recent Runs &amp; Retries</div>
         <span style="font-size:12px;color:var(--muted)">Latest 30 heartbeat runs</span>
       </div>
       <div class="card-body">
@@ -393,7 +496,7 @@
       </div>
       <div class="field">
         <label>Title</label>
-        <input id="taskTitle" placeholder="e.g. Test Antigravity circular pool routing" />
+        <input id="taskTitle" placeholder="e.g. Build Trading Council daily signal check" />
       </div>
       <div class="field">
         <label>Description</label>
@@ -439,19 +542,19 @@
 
   <script>
     let state = null;
-    let activeFilter = "active";
+    let activeFilter = "remaining";
+    let selectedProjectId = "ALL"; // "ALL", "UNASSIGNED", or project UUID
     let searchQuery = "";
     let refreshTimer = null;
 
     const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
     const FILTERS = [
-      { id: "active", label: "Active & Blocked" },
-      { id: "all", label: "All" },
-      { id: "in_progress", label: "In Progress" },
-      { id: "in_review", label: "In Review" },
+      { id: "remaining", label: "Left To Do" },
+      { id: "in_flight", label: "Working / Review" },
+      { id: "done", label: "Finished" },
       { id: "blocked", label: "Blocked" },
-      { id: "backlog", label: "Backlog / Todo" },
-      { id: "done", label: "Done" },
+      { id: "backlog", label: "Backlog" },
+      { id: "all", label: "All" },
     ];
 
     function showToast(msg) {
@@ -490,6 +593,13 @@
       return "pill-err";
     }
 
+    function providerLabel(p) {
+      if (p === "google") return "Antigravity";
+      if (p === "openai") return "Codex";
+      if (p === "anthropic") return "Claude";
+      return p || "";
+    }
+
     function providerDisplay(m) {
       const p = m.binding?.provider;
       if (p === "google") return "Antigravity (Google)";
@@ -498,9 +608,22 @@
       return p || "Unknown";
     }
 
+    function computeStats(list) {
+      const active = list.filter(i => i.status !== "cancelled");
+      const done = active.filter(i => i.status === "done").length;
+      const inFlight = active.filter(i => ["in_progress", "in_review"].includes(i.status)).length;
+      const blocked = active.filter(i => i.status === "blocked").length;
+      const left = active.filter(i => ["todo", "backlog"].includes(i.status)).length;
+      const cancelled = list.filter(i => i.status === "cancelled").length;
+      const total = active.length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      return { total, done, inFlight, blocked, left, cancelled, pct, remainingTotal: inFlight + blocked + left };
+    }
+
     function render() {
       if (!state) return;
 
+      // Header health
       const healthBadge = document.getElementById("healthBadge");
       if (state.health?.ok) {
         healthBadge.className = "pill pill-ok";
@@ -512,18 +635,227 @@
       document.getElementById("lastUpdated").textContent = `Updated ${fmtTime(state.fetchedAt)}`;
 
       const issues = state.issues || [];
-      const activeCount = issues.filter(i => ["in_progress", "in_review", "todo"].includes(i.status)).length;
-      const blockedCount = issues.filter(i => i.status === "blocked").length;
-      const retryCount = (state.runs || []).filter(r => r.status === "scheduled_retry").length;
-      const doneCount = issues.filter(i => i.status === "done").length;
+      const projects = state.projects || [];
+      const agents = state.agents || [];
 
-      document.getElementById("kpiGrid").innerHTML = `
-        <div class="kpi"><div class="kpi-label">Total Issues</div><div class="kpi-value">${issues.length}</div></div>
-        <div class="kpi"><div class="kpi-label">Active / Review</div><div class="kpi-value" style="color:var(--blue)">${activeCount}</div></div>
-        <div class="kpi"><div class="kpi-label">Blocked</div><div class="kpi-value" style="color:var(--red)">${blockedCount}</div></div>
-        <div class="kpi"><div class="kpi-label">Scheduled Retries</div><div class="kpi-value" style="color:var(--amber)">${retryCount}</div></div>
-        <div class="kpi"><div class="kpi-label">Completed</div><div class="kpi-value" style="color:var(--green)">${doneCount}</div></div>
-      `;
+      // 1. Currently Working On Banner
+      const workingIssues = issues.filter(
+        i => i.status === "in_progress" || i.latest_run?.status === "running"
+      );
+      const queuedIssues = issues.filter(
+        i => i.latest_run?.status === "queued" && i.status !== "in_progress"
+      );
+      const nowEl = document.getElementById("nowWorking");
+      if (workingIssues.length > 0) {
+        nowEl.className = "now-working";
+        nowEl.innerHTML = `
+          <div class="now-working-header">
+            <div class="now-working-title">
+              <span class="dot dot-pulse"></span>
+              Currently Being Worked On (${workingIssues.length})
+            </div>
+            <div style="font-size:12px;color:var(--muted)">
+              ${queuedIssues.length > 0 ? `${queuedIssues.length} queued next` : "Flywheel active"}
+            </div>
+          </div>
+          <div class="active-cards">
+            ${workingIssues.map(i => `
+              <div class="active-card">
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <a class="issue-id" href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">${esc(i.identifier)}</a>
+                    <span class="pill pill-info" style="font-size:11px;padding:1px 8px;">${esc(i.project_name || "General")}</span>
+                    ${i.latest_run?.provider ? `<span class="pill pill-purple" style="font-size:11px;padding:1px 8px;">${esc(providerLabel(i.latest_run.provider))}</span>` : ""}
+                  </div>
+                  <div style="font-size:13px;font-weight:600;margin-top:4px;">${esc(i.title)}</div>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">Agent: ${esc(i.assignee_name || "Unassigned")} · Started ${fmtTime(i.latest_run?.started_at || i.updated_at)}</div>
+                </div>
+                <a class="btn btn-sm" href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">View ↗</a>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else {
+        nowEl.className = "now-working idle";
+        nowEl.innerHTML = `
+          <div class="now-working-header">
+            <div class="now-working-title"><span class="dot"></span>No active runs right now (agents idle)</div>
+            <div style="font-size:12px;color:var(--muted)">Click Wake on any remaining task below to start work</div>
+          </div>
+        `;
+      }
+
+      // 2. Overall & Per-Project Progress Cards
+      const overall = computeStats(issues);
+      document.getElementById("overallSummary").textContent =
+        `Overall: ${overall.done}/${overall.total} finished (${overall.pct}%) · ${overall.remainingTotal} left`;
+
+      const resetEl = document.getElementById("projectFilterReset");
+      resetEl.innerHTML = selectedProjectId !== "ALL"
+        ? `<button class="btn btn-sm" onclick="selectProject('ALL')">Show All Projects ✕</button>`
+        : `<span style="font-size:12px;color:var(--muted)">Click a project card to filter tasks</span>`;
+
+      const projectBuckets = projects.map(p => ({
+        id: p.id,
+        name: p.name,
+        items: issues.filter(i => i.project_id === p.id),
+      }));
+      const unassignedItems = issues.filter(i => !i.project_id);
+      if (unassignedItems.length > 0) {
+        projectBuckets.push({ id: "UNASSIGNED", name: "General / Unassigned", items: unassignedItems });
+      }
+
+      document.getElementById("projectsGrid").innerHTML = projectBuckets.map(bucket => {
+        const st = computeStats(bucket.items);
+        const pctDone = st.total ? (st.done / st.total) * 100 : 0;
+        const pctActive = st.total ? (st.inFlight / st.total) * 100 : 0;
+        const pctBlocked = st.total ? (st.blocked / st.total) * 100 : 0;
+        const pctLeft = st.total ? (st.left / st.total) * 100 : 0;
+
+        const working = bucket.items.filter(i => ["in_progress", "in_review"].includes(i.status));
+        const nextUp = bucket.items.filter(i => ["todo", "backlog"].includes(i.status)).slice(0, 2);
+        const isSelected = selectedProjectId === bucket.id;
+
+        return `
+          <div class="project-card ${isSelected ? "selected" : ""}" onclick="selectProject('${bucket.id}')">
+            <div class="proj-top">
+              <div>
+                <div class="proj-name">${esc(bucket.name)}</div>
+                <div style="font-size:12px;color:var(--muted);">${st.done} of ${st.total} tasks completed${st.cancelled ? ` · ${st.cancelled} cancelled` : ""}</div>
+              </div>
+              <div class="proj-pct">${st.pct}%</div>
+            </div>
+
+            <div class="progress-bar" title="Done: ${st.done}, Active: ${st.inFlight}, Left: ${st.left}, Blocked: ${st.blocked}">
+              <div class="seg-done" style="width:${pctDone}%"></div>
+              <div class="seg-active" style="width:${pctActive}%"></div>
+              <div class="seg-blocked" style="width:${pctBlocked}%"></div>
+              <div class="seg-left" style="width:${pctLeft}%"></div>
+            </div>
+
+            <div class="proj-stats">
+              <span><i class="legend-dot" style="background:var(--green)"></i><strong>${st.done}</strong> Finished</span>
+              <span><i class="legend-dot" style="background:var(--blue)"></i><strong>${st.inFlight}</strong> Working / Review</span>
+              <span><i class="legend-dot" style="background:var(--amber)"></i><strong>${st.left}</strong> Left</span>
+              ${st.blocked ? `<span><i class="legend-dot" style="background:var(--red)"></i><strong>${st.blocked}</strong> Blocked</span>` : ""}
+            </div>
+
+            <div class="proj-preview">
+              ${working.length > 0
+                ? working.slice(0, 2).map(i => `
+                    <div class="proj-preview-row">
+                      <span class="pill pill-info" style="font-size:10px;padding:1px 6px;">${esc(i.status === "in_progress" ? "WORKING" : "REVIEW")}</span>
+                      <strong>${esc(i.identifier)}</strong>
+                      <span class="muted">${esc(i.title)}</span>
+                    </div>
+                  `).join("")
+                : (nextUp.length > 0
+                    ? nextUp.map(i => `
+                        <div class="proj-preview-row">
+                          <span class="pill pill-warn" style="font-size:10px;padding:1px 6px;">NEXT</span>
+                          <strong>${esc(i.identifier)}</strong>
+                          <span class="muted">${esc(i.title)}</span>
+                        </div>
+                      `).join("")
+                    : `<div class="proj-preview-row"><span class="pill pill-ok" style="font-size:10px;padding:1px 6px;">ALL DONE</span><span class="muted">No remaining tasks in this project</span></div>`)
+              }
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // Project dropdown filter
+      const projFilterSel = document.getElementById("projectSelectFilter");
+      projFilterSel.innerHTML = [
+        `<option value="ALL" ${selectedProjectId === "ALL" ? "selected" : ""}>All Projects (${issues.length})</option>`,
+        ...projectBuckets.map(b => `<option value="${b.id}" ${selectedProjectId === b.id ? "selected" : ""}>${esc(b.name)} (${b.items.length})</option>`)
+      ].join("");
+
+      // Filter tabs with live counts (scoped to selected project)
+      const projScoped = issues.filter(i => {
+        if (selectedProjectId === "ALL") return true;
+        if (selectedProjectId === "UNASSIGNED") return !i.project_id;
+        return i.project_id === selectedProjectId;
+      });
+      const counts = {
+        remaining: projScoped.filter(i => !["done", "cancelled"].includes(i.status)).length,
+        in_flight: projScoped.filter(i => ["in_progress", "in_review"].includes(i.status)).length,
+        done: projScoped.filter(i => i.status === "done").length,
+        blocked: projScoped.filter(i => i.status === "blocked").length,
+        backlog: projScoped.filter(i => ["backlog", "todo"].includes(i.status)).length,
+        all: projScoped.length,
+      };
+
+      document.getElementById("filterTabs").innerHTML = FILTERS.map(f => `
+        <button class="tab ${activeFilter === f.id ? "active" : ""}" onclick="setFilter('${f.id}')">${f.label} (${counts[f.id]})</button>
+      `).join("");
+
+      // Filtered issues table
+      const q = searchQuery.toLowerCase();
+      const filtered = projScoped.filter(i => {
+        if (activeFilter === "remaining" && ["done", "cancelled"].includes(i.status)) return false;
+        if (activeFilter === "in_flight" && !["in_progress", "in_review"].includes(i.status)) return false;
+        if (activeFilter === "done" && i.status !== "done") return false;
+        if (activeFilter === "blocked" && i.status !== "blocked") return false;
+        if (activeFilter === "backlog" && !["backlog", "todo"].includes(i.status)) return false;
+        if (q) {
+          const hay = `${i.identifier} ${i.title} ${i.assignee_name || ""} ${i.project_name || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const agentOptions = (selectedId) => [
+        `<option value="">Unassigned</option>`,
+        ...agents.map(a => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${esc(a.name)}</option>`)
+      ].join("");
+
+      const projectOptions = (selectedId) => [
+        `<option value="">Unassigned</option>`,
+        ...projects.map(p => `<option value="${p.id}" ${p.id === selectedId ? "selected" : ""}>${esc(p.name)}</option>`)
+      ].join("");
+
+      document.getElementById("issuesBody").innerHTML = filtered.map(i => {
+        const commentPreview = i.latest_comment?.body ? i.latest_comment.body.replace(/\s+/g, " ").slice(0, 140) : "";
+        const retryAt = i.latest_run?.scheduled_retry_at;
+        const runStatus = i.latest_run?.status;
+        return `
+          <tr>
+            <td class="issue-id">
+              <a href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">${esc(i.identifier)}</a>
+            </td>
+            <td>
+              <div class="issue-title">
+                ${runStatus === "running" ? `<span class="pill pill-info" style="font-size:10px;padding:1px 6px;margin-right:6px;"><span class="dot dot-pulse"></span>RUNNING</span>` : ""}
+                ${esc(i.title)}
+              </div>
+              ${commentPreview ? `<div class="issue-sub">${esc(commentPreview)}</div>` : ""}
+              ${runStatus === "scheduled_retry" ? `<div class="retry-note">⏱ Scheduled retry${retryAt ? ` at ${fmtTime(retryAt)}` : ""}</div>` : ""}
+              ${i.latest_run?.error && runStatus === "failed" ? `<div class="run-err">${esc(i.latest_run.error)}</div>` : ""}
+            </td>
+            <td>
+              <select class="inline-select" onchange="updateIssue('${i.id}', { projectId: this.value })">
+                ${projectOptions(i.project_id)}
+              </select>
+            </td>
+            <td>
+              <select class="inline-select" onchange="updateIssue('${i.id}', { status: this.value })">
+                ${STATUSES.map(s => `<option value="${s}" ${s === i.status ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </td>
+            <td>
+              <select class="inline-select" onchange="updateIssue('${i.id}', { assigneeAgentId: this.value })">
+                ${agentOptions(i.assignee_agent_id)}
+              </select>
+            </td>
+            <td style="white-space:nowrap;color:var(--muted);font-size:12px;">${fmtTime(i.updated_at)}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm" ${!i.assignee_agent_id ? "disabled style='opacity:0.4;cursor:not-allowed'" : ""} onclick="wakeIssue('${i.id}', '${esc(i.identifier)}')">Wake</button>
+              <a class="btn btn-sm" href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">Open ↗</a>
+            </td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">No tasks match this filter.</td></tr>`;
 
       // Pool
       const pool = state.pool;
@@ -552,7 +884,6 @@
       `;
 
       // Agents
-      const agents = state.agents || [];
       document.getElementById("agentList").innerHTML = agents.map(a => `
         <div class="agent-row">
           <div class="agent-info">
@@ -567,66 +898,6 @@
           </div>
         </div>
       `).join("");
-
-      // Filter tabs
-      document.getElementById("filterTabs").innerHTML = FILTERS.map(f => `
-        <button class="tab ${activeFilter === f.id ? "active" : ""}" onclick="setFilter('${f.id}')">${f.label}</button>
-      `).join("");
-
-      // Filtered issues
-      const q = searchQuery.toLowerCase();
-      const filtered = issues.filter(i => {
-        if (activeFilter === "active" && !["in_progress", "in_review", "blocked", "todo"].includes(i.status)) return false;
-        if (activeFilter === "in_progress" && i.status !== "in_progress") return false;
-        if (activeFilter === "in_review" && i.status !== "in_review") return false;
-        if (activeFilter === "blocked" && i.status !== "blocked") return false;
-        if (activeFilter === "backlog" && !["backlog", "todo"].includes(i.status)) return false;
-        if (activeFilter === "done" && i.status !== "done") return false;
-        if (q) {
-          const hay = `${i.identifier} ${i.title} ${i.assignee_name || ""} ${i.project_name || ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-
-      const agentOptions = (selectedId) => [
-        `<option value="">Unassigned</option>`,
-        ...agents.map(a => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${esc(a.name)}</option>`)
-      ].join("");
-
-      document.getElementById("issuesBody").innerHTML = filtered.map(i => {
-        const commentPreview = i.latest_comment?.body ? i.latest_comment.body.replace(/\s+/g, " ").slice(0, 140) : "";
-        const retryAt = i.latest_run?.scheduled_retry_at;
-        const runStatus = i.latest_run?.status;
-        return `
-          <tr>
-            <td class="issue-id">
-              <a href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">${esc(i.identifier)}</a>
-            </td>
-            <td>
-              <div class="issue-title">${esc(i.title)}</div>
-              ${commentPreview ? `<div class="issue-sub">${esc(commentPreview)}</div>` : ""}
-              ${runStatus === "scheduled_retry" ? `<div class="retry-note">⏱ Scheduled retry${retryAt ? ` at ${fmtTime(retryAt)}` : ""}</div>` : ""}
-              ${i.latest_run?.error && runStatus === "failed" ? `<div class="run-err">${esc(i.latest_run.error)}</div>` : ""}
-            </td>
-            <td>
-              <select class="inline-select" onchange="updateIssue('${i.id}', { status: this.value })">
-                ${STATUSES.map(s => `<option value="${s}" ${s === i.status ? "selected" : ""}>${s}</option>`).join("")}
-              </select>
-            </td>
-            <td>
-              <select class="inline-select" onchange="updateIssue('${i.id}', { assigneeAgentId: this.value })">
-                ${agentOptions(i.assignee_agent_id)}
-              </select>
-            </td>
-            <td style="white-space:nowrap;color:var(--muted);font-size:12px;">${fmtTime(i.updated_at)}</td>
-            <td class="row-actions">
-              <button class="btn btn-sm" ${!i.assignee_agent_id ? "disabled style='opacity:0.4;cursor:not-allowed'" : ""} onclick="wakeIssue('${i.id}', '${esc(i.identifier)}')">Wake</button>
-              <a class="btn btn-sm" href="${esc(state.paperclipUrl)}/NEU/issues/${esc(i.identifier)}" target="_blank" rel="noreferrer">Open ↗</a>
-            </td>
-          </tr>
-        `;
-      }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">No tasks match this filter.</td></tr>`;
 
       // Runs
       const runs = state.runs || [];
@@ -646,12 +917,12 @@
 
       // Populate modal selects once
       const projSel = document.getElementById("taskProject");
-      if (projSel.options.length === 0 && state.projects) {
-        projSel.innerHTML = state.projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+      if (projSel.options.length === 0 && projects.length) {
+        projSel.innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
       }
       const assSel = document.getElementById("taskAssignee");
       if (assSel.options.length === 0 && agents.length) {
-        assSel.innerHTML = agentOptions(agents.find(a => a.name.includes("Pool"))?.id || "");
+        assSel.innerHTML = agentOptions(agents.find(a => a.name.includes("Implementer"))?.id || "");
       }
     }
 
@@ -667,6 +938,7 @@
     }
 
     window.setFilter = (f) => { activeFilter = f; render(); };
+    window.selectProject = (pid) => { selectedProjectId = pid; render(); };
 
     window.updateIssue = async (id, patch) => {
       try {
@@ -689,7 +961,7 @@
         const res = await fetch(`/api/issues/${id}/wake`, { method: "POST" });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Wake failed");
-        showToast(`Queued agent wake for ${identifier}`);
+        showToast(`Dispatched wake for ${identifier}`);
         await loadState();
       } catch (err) {
         showToast(`Error: ${err.message}`);
@@ -726,6 +998,7 @@
 
     document.getElementById("refreshBtn").onclick = loadState;
     document.getElementById("searchInput").oninput = (e) => { searchQuery = e.target.value; render(); };
+    document.getElementById("projectSelectFilter").onchange = (e) => { selectedProjectId = e.target.value; render(); };
 
     const modal = document.getElementById("newTaskModal");
     document.getElementById("newTaskBtn").onclick = () => modal.classList.add("open");

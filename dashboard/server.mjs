@@ -176,6 +176,7 @@ async function getState() {
                 'agent_name', ra.name,
                 'started_at', r.started_at,
                 'finished_at', r.finished_at,
+                'provider', r.context_snapshot->'aiConnection'->>'provider',
                 'error', left(coalesce(r.error, ''), 200),
                 'scheduled_retry_at', (
                   SELECT w.payload->>'scheduledRetryAt'
@@ -341,6 +342,15 @@ const server = http.createServer(async (req, res) => {
           sets.push(`assignee_agent_id = ${sqlLiteral(body.assigneeAgentId)}::uuid`);
         } else {
           return sendJson(res, 400, { error: "Invalid assigneeAgentId" });
+        }
+      }
+      if (body.projectId !== undefined) {
+        if (body.projectId === null || body.projectId === "") {
+          sets.push(`project_id = NULL`);
+        } else if (UUID_RE.test(body.projectId)) {
+          sets.push(`project_id = ${sqlLiteral(body.projectId)}::uuid`);
+        } else {
+          return sendJson(res, 400, { error: "Invalid projectId" });
         }
       }
       if (sets.length === 0) return sendJson(res, 400, { error: "No valid fields to update" });
