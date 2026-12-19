@@ -21,7 +21,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-import jsonschema
+try:
+    import jsonschema  # type: ignore[import]
+except ImportError:
+    jsonschema = None  # type: ignore[assignment]
 
 from .store import StateStore, stable_digest
 from .paperclip import PaperclipInboxLink, format_inbox_description
@@ -148,6 +151,7 @@ def workflow(
     *,
     name: str | None = None,
     project: str | None = None,
+    version: str | None = None,
     token_budget: int | None = None,
     db_path: str | None = None,
 ):
@@ -255,6 +259,8 @@ def workflow(
 
         wrapper._neuros_workflow = True  # type: ignore[attr-defined]
         wrapper._neuros_name = wf_name  # type: ignore[attr-defined]
+        wrapper._neuros_project = project or "unknown"  # type: ignore[attr-defined]
+        wrapper._neuros_version = version  # type: ignore[attr-defined]
         return wrapper
 
     if fn is not None:
@@ -430,6 +436,8 @@ def agent(
 
         # Schema validation.
         if schema is not None:
+            if jsonschema is None:
+                raise ImportError("jsonschema is required when schema validation is enabled.")
             validator = jsonschema.Draft202012Validator(schema)
             errors = list(validator.iter_errors(output))
             if errors:
@@ -582,12 +590,18 @@ def call(
     inputs: dict[str, Any] | None = None,
     *,
     workflow_id: str | None = None,
+    version: str | None = None,
 ) -> Any:
     """Invoke another workflow (same project or linked project, version-pinned).
 
     In DBOS mode a deterministic ``workflow_id`` can be supplied so the child
     workflow is idempotently re-entrant.  In local mode the child workflow runs
-    inline.
+    inline and its completed result is checkpointed on the parent run so a
+    crash-resume after ``call()`` does not re-execute the child.
+
+    When ``version`` is provided, ``workflow_fn`` must declare a matching
+    ``version`` on its ``@workflow(..., version=...)`` decorator, otherwise
+    ``ValueError`` is raised.
 
     ``workflow_fn`` must be decorated with ``@workflow``.
     """
@@ -596,10 +610,36 @@ def call(
             f"call() target must be decorated with @workflow; got {workflow_fn!r}"
         )
 
+    wf_name = getattr(workflow_fn, "_neuros_name", getattr(workflow_fn, "__name__", "unknown"))
+    if version is not None:
+        actual_version = getattr(workflow_fn, "_neuros_version", None)
+        if actual_version != version:
+            raise ValueError(
+                f"Version mismatch calling workflow '{wf_name}': "
+                f"expected {version!r}, got {actual_version!r}"
+            )
+
     _inputs = inputs or {}
+    ctx = current_run()
+    step_name: str | None = None
+
+    if ctx is not None and ctx.backend == "local":
+        step_name = (
+            f"call:{workflow_id}"
+            if workflow_id
+            else f"call:{wf_name}:{stable_digest(_inputs)[:12]}"
+        )
+        checkpoint = ctx.store.get_step_checkpoint(ctx.run_id, step_name)
+        if checkpoint is not None:
+            return checkpoint["output"]
 
     if _DBOS_AVAILABLE and workflow_id:
         with _DBOSCtx(workflow_id):
-            return workflow_fn(**_inputs)
+            result = workflow_fn(**_inputs)
+    else:
+        result = workflow_fn(**_inputs)
 
-    return workflow_fn(**_inputs)
+    if ctx is not None and ctx.backend == "local" and step_name is not None:
+        ctx.store.record_step(ctx.run_id, step_name, "call", "completed", output=result)
+
+    return result
