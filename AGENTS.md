@@ -28,7 +28,8 @@ Build and maintain **NeurOs** as a standalone, versioned platform library (like 
 - **Verification.** Require deterministic checks and independent review on the exact revision. Record execution, validation, and review outcomes separately.
 
 ## Self-Closing Flywheel Protocol
-Both pooled agents (`NeurOs Implementer` and `NeurOs Reviewer`) have Paperclip issue-creation permissions and must keep the flywheel self-healing and moving without human nudges:
+All three pooled agents (`NeurOs Lead`, `NeurOs Implementer`, and `NeurOs Reviewer`) have Paperclip issue-creation permissions and must keep the flywheel self-healing and context-preserving without human nudges:
+0. **Canonical 1-page `PROJECT_STATE.md`:** Every project repo keeps a single 1-page `PROJECT_STATE.md` (<= 80 lines) at its root. `NeurOs Implementer` and `NeurOs Reviewer` read it first before coding/reviewing; `NeurOs Lead` updates and commits it to `main` on every milestone merge (recording merged SHAs, key modules/interfaces, conventions, and next milestone).
 1. **Unblock by spawning a fix task:** If you hit a concrete tooling, environment, or dependency blocker that another task can solve, create a bounded `todo` subtask assigned to `NeurOs Implementer` referencing the blocked parent issue, then mark the parent `blocked` with a link to the fix task.
 2. **Close the loop on resolution:** When you finish a fix subtask that was blocking a parent issue, comment on the parent issue and transition it back from `blocked` → `todo` (or `in_review`) so the next heartbeat picks it up automatically.
 3. **Auto-handoff for review:** When implementation finishes on a branch with passing checks, assign or create a review task for `NeurOs Reviewer` citing the exact branch and commit SHA.
