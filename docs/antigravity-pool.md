@@ -62,3 +62,17 @@ docker compose --project-name neuros-antigravity-pool exec paperclip python -c "
 ```
 
 For the main instance, set `NEUROS_PAPERCLIP_IMAGE=neuros-paperclip-antigravity-pool:isolated` in its private environment file before running `up -d --force-recreate paperclip`. Inside the runner, run the SDK tests from a checkout with `python -m pytest`. Override a pin with `--build-arg NEUROS_DBOS_VERSION=<version>`. The build fails if any pinned module cannot be imported.
+
+## Production rollout
+
+Production uses one authenticated Paperclip instance on port 33101. The owner authorized deploying the reviewed patch with the existing database and application volumes. A private database dump and application archive were captured before the rollout. The original router worker was saved for rollback. The production agent retained its existing pool, assignments, saved accounts, and task pins. The only pool is enabled in usage-aware mode at revision 3, with Antigravity, Codex and Claude in that order and the existing 90% threshold.
+
+| Provider | Production task | Successful run | Backend |
+| --- | --- | --- | --- |
+| Antigravity | NEU-37 | `d6a0d1af-8096-4850-bbd0-6dcb1703058e` | `acpx_runtime` |
+| Codex | NEU-41 | `0aba2bb3-7a87-4aca-9f69-a46cca4b24b0` | `codex_app_server` |
+| Claude | NEU-35 | `1cc47580-7a5f-41f3-9e21-d4ddbe447376` | `acpx_runtime` |
+
+The production task pins advanced from Antigravity to Claude while Codex reported usage above the configured threshold. After the reset, Codex was eligible again. The local board client submitted NEU-41, Paperclip selected Codex, and the agent posted the requested completion marker. The deployed image also passed all 53 router tests with fixture hard limits and cooldowns. No account was deliberately drained to exhaustion.
+
+For task intake, attach a write-enabled [Paperclip Assistant connection](https://docs.paperclip.ing/experimental/assistant-connections/) to a compatible external assistant and use `paperclip_create_task`. The Paperclip host advertises `paperclip:write`. Use the existing pooled agent as the assignee for automatic routing. An unassigned task stays on the board until assigned. Authorizing an external assistant to submit work is separate from the subscription saved for Paperclip to execute work.
