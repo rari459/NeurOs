@@ -468,6 +468,17 @@
 
       <div class="card">
         <div class="card-header">
+          <div class="card-title">
+            <span>Auto-Healer &amp; Graduation</span>
+            <span id="healerModeBadge" class="pill pill-muted">Loading…</span>
+          </div>
+          <div id="healerModeControls" style="display:flex;gap:6px;"></div>
+        </div>
+        <div class="card-body" id="healerBody"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <div class="card-title">Active Agents</div>
           <span style="font-size:12px;color:var(--muted)">Pooled 2-agent flywheel</span>
         </div>
@@ -925,6 +936,48 @@
         </div>
       `).join("");
 
+      // Healer Lifecycle & Auto-Deprecation
+      const lc = state.healerLifecycle || { mode: "active", tier1Rescues: 0, tier2Rescues: 0, incidents: [] };
+      const modeBadge = document.getElementById("healerModeBadge");
+      const modeControls = document.getElementById("healerModeControls");
+      const healerBody = document.getElementById("healerBody");
+      if (modeBadge && healerBody) {
+        const modeLabel = lc.mode === "deprecated" ? "DEPRECATED · 0-Token" : lc.mode.toUpperCase();
+        modeBadge.textContent = `Tier 2: ${modeLabel}`;
+        modeBadge.className = `pill ${lc.mode === "deprecated" ? "pill-green" : lc.mode === "dormant" ? "pill-yellow" : "pill-blue"}`;
+        modeControls.innerHTML = lc.mode === "active"
+          ? `<button class="btn btn-sm" onclick="setTier2Mode('deprecated')">Deprecate Now</button>`
+          : `<button class="btn btn-sm" onclick="setTier2Mode('active')">Re-enable Tier 2</button>`;
+        const ev = lc.lastEvaluation || {};
+        const days = ev.daysSinceLastTier2 ?? 0;
+        const tasks = ev.completedTasksSinceBaseline ?? 0;
+        const incidents = (lc.incidents || []).slice(0, 4);
+        healerBody.innerHTML = `
+          <div class="pool-meta" style="margin-top:0;">
+            <span><strong>Tier 1 (0-token):</strong> ${lc.tier1Rescues || 0} rescues</span>
+            <span><strong>Tier 2 (LLM failover):</strong> ${lc.tier2Rescues || 0} rescues</span>
+            <span><strong>Clean streak:</strong> ${days}d / ${ev.dormantTargetDays || 7}d dormant · ${ev.deprecateTargetDays || 14}d retire</span>
+            <span><strong>Tasks since Tier 2:</strong> ${tasks} / ${ev.minTasksTarget || 30}</span>
+          </div>
+          <div style="margin-top:8px;font-size:12px;color:var(--muted);">
+            Failover order: <code>Antigravity → Codex → Claude</code> · Auto-creates deduplicated NeurOs Tier 1 fix tasks.
+          </div>
+          ${incidents.length ? `
+            <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+              ${incidents.map(inc => `
+                <div class="agent-row" style="align-items:flex-start;flex-direction:column;gap:3px;">
+                  <div style="display:flex;justify-content:space-between;width:100%;font-size:12px;">
+                    <strong>${esc(inc.fingerprint)}</strong>
+                    <span class="agent-sub">${esc(inc.providerUsed || "llm")} · ${fmtTime(inc.at)}${inc.createdFixIdentifier ? ` · Fix: ${esc(inc.createdFixIdentifier)}` : ""}</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--muted);">${esc(inc.diagnosis)}</div>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<div style="margin-top:10px;font-size:12px;color:var(--muted);">No Tier 2 interventions yet — Tier 1 is handling 100% of sweeps.</div>`}
+        `;
+      }
+
       // Runs
       const runs = state.runs || [];
       document.getElementById("runsList").innerHTML = runs.map(r => `
@@ -1006,6 +1059,22 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed");
         showToast(`${data.agent.name} is now ${data.agent.status}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    window.setTier2Mode = async (mode) => {
+      try {
+        const res = await fetch("/api/healer/tier2-mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed");
+        showToast(`Tier 2 auto-healer set to ${data.lifecycle.mode}`);
         await loadState();
       } catch (err) {
         showToast(`Error: ${err.message}`);

@@ -3,6 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {
+  loadLifecycle,
+  recordTier1Rescue,
+  setTier2Mode,
+  runTier2Watchdog,
+} from "./tier2-healer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.DASHBOARD_PORT || 33105);
@@ -233,6 +239,7 @@ async function getState() {
     ...dbState,
     health,
     paperclipUrl: PAPERCLIP_URL,
+    healerLifecycle: loadLifecycle(),
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -492,7 +499,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && pathname === "/api/healer") {
-      return sendJson(res, 200, healerState);
+      return sendJson(res, 200, { ...healerState, lifecycle: loadLifecycle() });
+    }
+
+    if (req.method === "POST" && pathname === "/api/healer/tier2-mode") {
+      const body = await readBody(req);
+      const mode = String(body.mode || "").trim();
+      if (!["active", "dormant", "deprecated"].includes(mode)) {
+        return sendJson(res, 400, { error: "mode must be 'active', 'dormant', or 'deprecated'" });
+      }
+      const lifecycle = setTier2Mode(mode);
+      recordHeal("tier2:mode", `Tier 2 mode manually set to ${mode}`);
+      return sendJson(res, 200, { lifecycle });
     }
 
     sendJson(res, 404, { error: "Not found" });
@@ -530,6 +548,9 @@ function recordHeal(issueId, action) {
   const entry = { at: new Date().toISOString(), issueId, action };
   healerState.recentActions.unshift(entry);
   if (healerState.recentActions.length > 30) healerState.recentActions.length = 30;
+  if (!String(issueId).startsWith("tier2:")) {
+    recordTier1Rescue();
+  }
   console.log(`[auto-healer] ${action}`);
 }
 
@@ -869,15 +890,15 @@ async function runAutoHealSweep() {
     for (const item of snapshot.staleIdle || []) {
       if (!canHeal(item.id, 2)) continue;
       let res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_stale_idle");
-      if (res.skipped && res.reason === "execution_reconciliation_required") {
+      if (res.skipped) {
         const nextStatus = item.assignee_name === "NeurOs Reviewer" ? "in_review" : "todo";
         await clearTaskExecutionLock(item.id, item.assignee_agent_id, nextStatus);
         res = await postBoardResumeComment(
           item.id,
-          "Structural auto-healer: cleared stale reconciliation lock with no pending human interaction and rotated to pool."
+          `Structural auto-healer: /wakeup skipped (${res.reason || "skipped"}); cleared stale lock and resumed via board comment.`
         );
         if (res.ok) {
-          recordHeal(item.id, `Cleared reconciliation lock & dispatched ${item.identifier}`);
+          recordHeal(item.id, `Cleared lock & dispatched ${item.identifier} via board comment (after ${res.reason || "skip"})`);
           continue;
         }
       }
@@ -902,6 +923,17 @@ async function runAutoHealSweep() {
         recordHeal(epic.id, `Woke NeurOs Lead on ${epic.identifier} after child completion (${childrenList})`);
       }
     }
+
+    // 5. Tier-2 LLM Watchdog fallback (strict Antigravity -> Codex -> Claude failover,
+    //    auto-deprecates after 7d/30 tasks -> dormant, 14d -> deprecated 0-token mode)
+    await runTier2Watchdog({
+      runSqlJson,
+      sqlLiteral,
+      clearTaskExecutionLock,
+      postBoardResumeComment,
+      recordHeal,
+      recentTier1Events: healerState.recentActions,
+    });
   } catch (err) {
     healerState.lastError = err.message;
     console.error("[auto-healer error]", err.message);
@@ -909,9 +941,10 @@ async function runAutoHealSweep() {
 }
 
 server.listen(PORT, HOST, () => {
+  const lc = loadLifecycle();
   console.log(`NeurOs Paperclip Queue Dashboard running at http://${HOST}:${PORT}`);
   if (AUTO_HEAL_ENABLED) {
-    console.log(`[auto-healer] enabled (every ${AUTO_HEAL_INTERVAL_MS / 1000}s, 0 tokens)`);
+    console.log(`[auto-healer] Tier 1 (0-token, every ${AUTO_HEAL_INTERVAL_MS / 1000}s) + Tier 2 (${lc.mode}, Antigravity->Codex->Claude failover)`);
     setTimeout(runAutoHealSweep, 10_000);
     setInterval(runAutoHealSweep, AUTO_HEAL_INTERVAL_MS);
   }
