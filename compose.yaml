@@ -11,8 +11,8 @@ services:
       # Creates the 'neuros' database for DBOS workflow state on first volume init.
       - ./deploy/dbos/init-db.sql:/docker-entrypoint-initdb.d/01-neuros-dbos.sql:ro
     healthcheck:
-      # Verify server readiness AND that the DBOS 'neuros' database was created.
-      test: ["CMD-SHELL", "pg_isready -U paperclip -d paperclip && psql -U postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='neuros'\" | grep -q 1"]
+      # Verify server readiness AND that the DBOS 'neuros' database exists.
+      test: ["CMD-SHELL", "pg_isready -U paperclip -d paperclip && psql -U paperclip -d paperclip -tAc \"SELECT 1 FROM pg_database WHERE datname='neuros'\" | grep -q 1"]
       interval: 3s
       timeout: 5s
       retries: 20
