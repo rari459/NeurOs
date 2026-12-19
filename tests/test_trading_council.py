@@ -12,10 +12,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-# Make trading-council/ importable so domain and workflow modules resolve.
+# Make trading-council/ importable without colliding with other project fixtures' `src` package.
 _TC_ROOT = Path(__file__).resolve().parent.parent / "trading-council"
-if str(_TC_ROOT) not in sys.path:
-    sys.path.insert(0, str(_TC_ROOT))
+if str(_TC_ROOT) in sys.path:
+    sys.path.remove(str(_TC_ROOT))
+sys.path.insert(0, str(_TC_ROOT))
+for _mod in [k for k in list(sys.modules) if k in ("src", "workflows") or k.startswith(("src.", "workflows."))]:
+    del sys.modules[_mod]
 
 from src.report import (
     build_analysis_prompt,
@@ -23,6 +26,7 @@ from src.report import (
     get_watchlist,
     parse_report_output,
 )
+from workflows.daily_report import run_daily_report, _call_analyst, _REPORT_SCHEMA
 from neuros.store import StateStore
 
 
@@ -91,7 +95,7 @@ def test_src_report_no_neuros_import():
 
 
 def test_workflow_runs_and_records_artifact(tmp_path):
-    from workflows.daily_report import run_daily_report
+    # run_daily_report already imported at module top
     import neuros.runtime as rt
 
     # Patch db_path so each test gets an isolated SQLite store.
@@ -140,8 +144,6 @@ def test_workflow_runs_and_records_artifact(tmp_path):
 def test_token_baseline_recorded(tmp_path):
     """First run charges tokens; second run with same inputs costs 0 (cache hit)."""
     import neuros
-    from src.report import fetch_market_data, build_analysis_prompt, parse_report_output
-    from workflows.daily_report import _call_analyst, _REPORT_SCHEMA
 
     db = str(tmp_path / "state.sqlite")
 

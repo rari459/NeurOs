@@ -23,6 +23,7 @@ from src.interview import (
     get_default_role_config,
     parse_prep_output,
 )
+from workflows.prep_session import _call_coach, _PREP_SCHEMA
 from neuros.store import StateStore
 
 
@@ -97,8 +98,6 @@ def test_src_interview_no_neuros_import():
 
 def test_workflow_runs_and_records_artifact(tmp_path):
     import neuros
-    from src.interview import fetch_job_context, build_prep_prompt, parse_prep_output
-    from workflows.prep_session import _call_coach, _PREP_SCHEMA
 
     db = str(tmp_path / "state.sqlite")
 
@@ -108,8 +107,7 @@ def test_workflow_runs_and_records_artifact(tmp_path):
         ctx = _n.step("fetch-context", fn=fetch_job_context, args=[role, company, description])
         prompt = build_prep_prompt(ctx)
         raw = _n.agent("coach", fn=_call_coach, inputs={"prompt": prompt}, schema=_PREP_SCHEMA)
-        from src.interview import parse_prep_output as _parse
-        prep = _parse(raw)
+        prep = parse_prep_output(raw)
         return _n.artifact("prep-session", kind="interview-prep", content=prep,
                             metadata={"role": role, "company": company})
 
@@ -135,8 +133,6 @@ def test_workflow_runs_and_records_artifact(tmp_path):
 
 def test_zero_token_cache_hit(tmp_path):
     import neuros
-    from src.interview import fetch_job_context, build_prep_prompt, parse_prep_output
-    from workflows.prep_session import _call_coach, _PREP_SCHEMA
 
     db = str(tmp_path / "state.sqlite")
 
@@ -146,8 +142,7 @@ def test_zero_token_cache_hit(tmp_path):
         ctx = _n.step("fetch-context", fn=fetch_job_context, args=[role, company, description])
         prompt = build_prep_prompt(ctx)
         raw = _n.agent("coach", fn=_call_coach, inputs={"prompt": prompt}, schema=_PREP_SCHEMA)
-        from src.interview import parse_prep_output as _parse
-        prep = _parse(raw)
+        prep = parse_prep_output(raw)
         return _n.artifact("prep-session", kind="interview-prep", content=prep,
                             metadata={"role": role})
 

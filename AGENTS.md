@@ -26,3 +26,10 @@ Build and maintain **NeurOs** as a standalone, versioned platform library (like 
 - **Scope rule.** Beyond the six SDK primitives (`workflow`, `step`, `agent`, `artifact`, `approval`, `call`), nothing enters the library until two real projects need it (essential contract/correctness fixes exempt).
 - **Security & secrets.** Never commit secrets, credentials, account details, private reports, or local DB files to this public repository. No live brokerage writes.
 - **Verification.** Require deterministic checks and independent review on the exact revision. Record execution, validation, and review outcomes separately.
+
+## Self-Closing Flywheel Protocol
+Both pooled agents (`NeurOs Implementer` and `NeurOs Reviewer`) have Paperclip issue-creation permissions and must keep the flywheel self-healing and moving without human nudges:
+1. **Unblock by spawning a fix task:** If you hit a concrete tooling, environment, or dependency blocker that another task can solve, create a bounded `todo` subtask assigned to `NeurOs Implementer` referencing the blocked parent issue, then mark the parent `blocked` with a link to the fix task.
+2. **Close the loop on resolution:** When you finish a fix subtask that was blocking a parent issue, comment on the parent issue and transition it back from `blocked` → `todo` (or `in_review`) so the next heartbeat picks it up automatically.
+3. **Auto-handoff for review:** When implementation finishes on a branch with passing checks, assign or create a review task for `NeurOs Reviewer` citing the exact branch and commit SHA.
+4. **Never stall on idle `in_review` or `todo`:** During heartbeat checks, claim any open `in_review` or `todo` issue assigned to your role rather than waiting for manual wakes. Only escalate to the human owner for true external blockers (missing credentials, billing/quota approval, or policy decisions).
