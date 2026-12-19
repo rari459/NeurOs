@@ -1,0 +1,17 @@
+neuros: "0.1"
+name: interview-helper
+goal: "On-demand interview prep: analyse a job description, generate tailored questions and answer frameworks"
+inherit:
+  - global
+agents:
+  coach:
+    runtime: claude-code
+workflows:
+  prep-session:
+    run: python run.py prep-session
+    entrypoint: workflows.prep_session:run_prep_session
+    level: 2
+limits:
+  max_parallel_agents: 1
+  max_review_rounds: 2
+  max_tokens_per_run: 40000
