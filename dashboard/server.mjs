@@ -140,6 +140,7 @@ async function getState() {
             adapter_config->>'acpxAgent' AS acpx_agent,
             updated_at
           FROM agents
+          WHERE status <> 'terminated'
         ) a
       ), '[]'::json),
       'issues', COALESCE((

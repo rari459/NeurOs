@@ -80,6 +80,8 @@ class TestBackupRestoreScripts:
     RESTORE = REPO / "scripts" / "restore.sh"
 
     def _is_executable(self, path: Path) -> bool:
+        if os.name == "nt":
+            return path.read_text(encoding="utf-8").startswith("#!")
         mode = os.stat(path).st_mode
         return bool(mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
 
