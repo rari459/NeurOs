@@ -7,6 +7,7 @@ import os
 import pytest
 
 import neuros
+import neuros.runtime as runtime_mod
 from neuros import (
     workflow,
     step,
@@ -400,3 +401,91 @@ def test_current_run_outside_workflow_is_none():
 def test_primitives_outside_workflow_raise():
     with pytest.raises(RuntimeError, match="No active NeurOs run"):
         step("x", fn=lambda: None)
+
+
+# ---------------------------------------------------------------------------
+# DBOS crash-resume: completed agent step not re-called after restart
+# ---------------------------------------------------------------------------
+
+
+def test_crash_resume_agent_step_not_recalled(tmp_path, monkeypatch):
+    """After a simulated crash, restarting the workflow with the same run_id
+    returns the checkpointed agent output without calling the model fn again.
+    """
+    db = _tmp_db(tmp_path)
+    call_count = [0]
+    fixed_run_id = "crash-resume-wf-001"
+
+    # In local mode, run_id comes from _dbos_workflow_id() or uuid4().
+    # Patch _dbos_workflow_id to return a fixed ID while keeping local mode
+    # (_dbos_is_active stays False) so the step-checkpoint path is exercised.
+    monkeypatch.setattr(runtime_mod, "_dbos_workflow_id", lambda: fixed_run_id)
+
+    def paid_model_step(x: int):
+        call_count[0] += 1
+        return (f"result-{x}", 150)
+
+    should_crash = [True]
+
+    @workflow(project="test", db_path=db)
+    def my_workflow(x: int):
+        # cache=False so only the step checkpoint path applies on restart
+        result = agent("analyze", fn=paid_model_step, inputs={"x": x}, cache=False)
+        if should_crash[0]:
+            raise RuntimeError("simulated crash after agent step")
+        return result
+
+    # First execution: agent step runs (1 call), then crashes.
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        my_workflow(42)
+
+    assert call_count[0] == 1
+
+    # Verify the step checkpoint was persisted.
+    store = StateStore(db)
+    cp = store.get_step_checkpoint(fixed_run_id, "analyze")
+    assert cp is not None
+    assert cp["output"] == "result-42"
+
+    # Second execution with the same run_id: checkpoint is found, fn not called again.
+    should_crash[0] = False
+    result = my_workflow(42)
+    assert result == "result-42"
+    assert call_count[0] == 1  # No re-call — crash-resume worked.
+
+
+# ---------------------------------------------------------------------------
+# 0-token skip: unchanged agent inputs charged 0 tokens on cache hit
+# ---------------------------------------------------------------------------
+
+
+def test_agent_zero_tokens_on_cache_hit(tmp_path):
+    """When agent inputs are identical across runs, the second run is served from
+    the input-hash cache with 0 tokens charged to the run budget.
+    """
+    db = _tmp_db(tmp_path)
+
+    def expensive_model(prompt: str):
+        return ({"answer": "42"}, 500)
+
+    @workflow(project="test", db_path=db)
+    def wf(prompt: str):
+        return agent("qa", fn=expensive_model, inputs={"prompt": prompt})
+
+    # First run pays the full 500-token cost.
+    wf("what is the answer?")
+
+    store = StateStore(db)
+    runs = store.list_runs()
+    assert runs[0]["tokens_used"] == 500
+
+    # Second run with identical inputs: 0 tokens, step recorded as skipped_cached.
+    wf("what is the answer?")
+
+    runs = store.list_runs()
+    second_run = runs[0]  # list_runs returns most-recent first
+    assert second_run["tokens_used"] == 0
+
+    qa_step = next(s for s in second_run["steps"] if s["name"] == "qa")
+    assert qa_step["status"] == "skipped_cached"
+    assert qa_step["tokens_used"] == 0
