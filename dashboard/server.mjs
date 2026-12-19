@@ -586,6 +586,10 @@ async function clearQuotaReconciliationLock(issueId, agentId) {
   await runSqlJson(`
     BEGIN;
     DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(issueId)};
+    DELETE FROM agent_task_sessions WHERE task_key = ${sqlLiteral(issueId)};
+    UPDATE heartbeat_runs
+      SET status = 'cancelled', error = 'Auto-healer cleared stale provider retry to rotate pool', updated_at = now()
+      WHERE context_snapshot->>'issueId' = ${sqlLiteral(issueId)} AND status = 'scheduled_retry';
     UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
       WHERE id = ${sqlLiteral(agentId)}::uuid AND status = 'error';
     UPDATE issues
