@@ -562,6 +562,26 @@ async function wakeAgentForIssue(agentId, issueId, reason) {
   }
 }
 
+async function postBoardResumeComment(issueId, message) {
+  const apiKey = resolveBoardApiKey();
+  if (!apiKey) return { ok: false, error: "no_api_key" };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${PAPERCLIP_URL}/api/issues/${issueId}/comments`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ body: message }),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function clearQuotaReconciliationLock(issueId, agentId) {
   await runSqlJson(`
     BEGIN;
@@ -637,9 +657,12 @@ async function runAutoHealSweep() {
     for (const item of snapshot.quotaBlocked || []) {
       if (!canHeal(item.id, 3)) continue;
       await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
-      const res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_rotate");
+      const res = await postBoardResumeComment(
+        item.id,
+        "Auto-healer: prior run failed on provider quota limit; rotating to an available pool provider."
+      );
       if (res.ok) {
-        recordHeal(item.id, `Cleared quota lock & rotated ${item.identifier} to pool`);
+        recordHeal(item.id, `Cleared quota lock & rotated ${item.identifier} to pool via board comment`);
       }
     }
 
@@ -675,7 +698,10 @@ async function runAutoHealSweep() {
         `);
         if (quotaErr === true) {
           await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
-          res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_reconcile");
+          res = await postBoardResumeComment(
+            item.id,
+            "Auto-healer: prior run failed on provider quota limit; rotating to an available pool provider."
+          );
           if (res.ok) {
             recordHeal(item.id, `Cleared quota reconciliation lock & dispatched ${item.identifier}`);
             continue;
