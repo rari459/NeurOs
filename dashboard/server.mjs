@@ -609,6 +609,27 @@ async function runAutoHealSweep() {
   healerState.lastRunAt = new Date().toISOString();
   healerState.lastError = null;
   try {
+    // 0a. Structural zombie-agent recovery: if an agent is stuck in 'running'/'error'
+    // for >60s with ZERO actual running/queued heartbeat_runs, reset it to 'idle'.
+    const zombies = await runSqlJson(`
+      WITH cleared AS (
+        UPDATE agents a
+        SET status = 'idle', error_reason = NULL, updated_at = now()
+        WHERE a.status IN ('running', 'error')
+          AND a.updated_at < now() - interval '60 seconds'
+          AND NOT EXISTS (
+            SELECT 1 FROM heartbeat_runs r
+            WHERE r.agent_id = a.id
+              AND r.status IN ('running', 'queued')
+          )
+        RETURNING a.id, a.name
+      )
+      SELECT COALESCE(json_agg(cleared), '[]'::json)::text FROM cleared;
+    `);
+    for (const z of zombies || []) {
+      recordHeal(`zombie:${z.id}`, `Reset zombie agent ${z.name} -> idle (0 active runs)`);
+    }
+
     // Option 1: Structural state machine (0 tokens, 0 error-string regexes).
     // Question 1: Open human interaction in issue_thread_interactions? -> Never auto-retry.
     // Question 2: Blocked/stale with NO open human interaction and retry budget left? -> Rotate provider & resume.
