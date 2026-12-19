@@ -616,6 +616,37 @@ async function runAutoHealSweep() {
       SELECT json_build_object(
         'implementerId', (SELECT id FROM agents WHERE name = 'NeurOs Implementer' AND status <> 'terminated' LIMIT 1),
         'reviewerId', (SELECT id FROM agents WHERE name = 'NeurOs Reviewer' AND status <> 'terminated' LIMIT 1),
+        'leadId', (SELECT id FROM agents WHERE name = 'NeurOs Lead' AND status <> 'terminated' LIMIT 1),
+        'leadWakeups', COALESCE((
+          SELECT json_agg(lw) FROM (
+            SELECT
+              epic.id,
+              epic.identifier,
+              epic.assignee_agent_id,
+              array_agg(child.identifier ORDER BY child.issue_number) AS done_children
+            FROM issues epic
+            JOIN agents a ON a.id = epic.assignee_agent_id
+            JOIN issues child ON child.parent_id = epic.id
+            WHERE a.name = 'NeurOs Lead'
+              AND a.status = 'idle'
+              AND epic.status IN ('todo', 'in_progress', 'in_review')
+              AND child.status = 'done'
+              AND child.updated_at > epic.updated_at
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_thread_interactions iti
+                WHERE iti.issue_id = epic.id
+                  AND iti.status = 'pending'
+                  AND iti.resolved_at IS NULL
+                  AND iti.dismissed_at IS NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM heartbeat_runs r
+                WHERE r.context_snapshot->>'issueId' = epic.id::text
+                  AND r.status IN ('running', 'queued', 'scheduled_retry')
+              )
+            GROUP BY epic.id, epic.identifier, epic.assignee_agent_id
+          ) lw
+        ), '[]'::json),
         'recoverableBlocked', COALESCE((
           SELECT json_agg(q) FROM (
             SELECT i.id, i.identifier, i.assignee_agent_id, a.name AS assignee_name
@@ -716,6 +747,23 @@ async function runAutoHealSweep() {
       }
       if (res.ok) {
         recordHeal(item.id, `Woke stale ${item.status} issue ${item.identifier}`);
+      }
+    }
+
+    // 4. Wake NeurOs Lead on parent Epic whenever a child task completes (0 idle tokens)
+    for (const epic of snapshot.leadWakeups || []) {
+      if (!canHeal(epic.id, 6)) continue;
+      const childrenList = (epic.done_children || []).join(", ");
+      await runSqlJson(`
+        UPDATE issues SET updated_at = now() WHERE id = ${sqlLiteral(epic.id)}::uuid;
+        SELECT 'true'::text;
+      `);
+      const res = await postBoardResumeComment(
+        epic.id,
+        `NeurOs Lead trigger: child task(s) completed (${childrenList}). Please verify independent review, integrate/merge into main, realign remaining child tasks if needed, and promote the next unblocked task (or close this epic if complete).`
+      );
+      if (res.ok) {
+        recordHeal(epic.id, `Woke NeurOs Lead on ${epic.identifier} after child completion (${childrenList})`);
       }
     }
   } catch (err) {
