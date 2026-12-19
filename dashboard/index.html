@@ -403,6 +403,7 @@
       </label>
       <button class="btn" id="refreshBtn">↻ Refresh</button>
       <a class="btn" href="http://localhost:33101" target="_blank" rel="noreferrer">Open Paperclip ↗</a>
+      <button class="btn" id="newProjectBtn">+ New Project</button>
       <button class="btn btn-primary" id="newTaskBtn">+ New Task</button>
     </div>
   </header>
@@ -487,6 +488,27 @@
       </div>
     </section>
   </main>
+
+  <div class="modal-backdrop" id="newProjectModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 style="font-size:16px;">Create Project</h2>
+        <button class="btn btn-sm" id="closeProjectModalBtn">✕</button>
+      </div>
+      <div class="field">
+        <label>Project Name</label>
+        <input id="projectName" placeholder="e.g. Interview Helper" />
+      </div>
+      <div class="field">
+        <label>Goal / Description (optional)</label>
+        <textarea id="projectDesc" rows="3" placeholder="What is this project trying to accomplish?"></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button class="btn" id="cancelProjectModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="createProjectSubmit">Create Project</button>
+      </div>
+    </div>
+  </div>
 
   <div class="modal-backdrop" id="newTaskModal">
     <div class="modal">
@@ -723,7 +745,10 @@
                 <div class="proj-name">${esc(bucket.name)}</div>
                 <div style="font-size:12px;color:var(--muted);">${st.done} of ${st.total} tasks completed${st.cancelled ? ` · ${st.cancelled} cancelled` : ""}</div>
               </div>
-              <div class="proj-pct">${st.pct}%</div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${bucket.id !== "UNASSIGNED" ? `<button class="btn btn-sm" onclick="event.stopPropagation(); openNewTaskForProject('${bucket.id}')">+ Task</button>` : ""}
+                <div class="proj-pct">${st.pct}%</div>
+              </div>
             </div>
 
             <div class="progress-bar" title="Done: ${st.done}, Active: ${st.inFlight}, Left: ${st.left}, Blocked: ${st.blocked}">
@@ -915,10 +940,12 @@
         </div>
       `).join("");
 
-      // Populate modal selects once
+      // Keep modal project & agent selects synced with live projects/agents
       const projSel = document.getElementById("taskProject");
-      if (projSel.options.length === 0 && projects.length) {
+      const prevProj = projSel.value;
+      if (projects.length) {
         projSel.innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+        if (prevProj && projects.some(p => p.id === prevProj)) projSel.value = prevProj;
       }
       const assSel = document.getElementById("taskAssignee");
       if (assSel.options.length === 0 && agents.length) {
@@ -1000,8 +1027,47 @@
     document.getElementById("searchInput").oninput = (e) => { searchQuery = e.target.value; render(); };
     document.getElementById("projectSelectFilter").onchange = (e) => { selectedProjectId = e.target.value; render(); };
 
+    const projModal = document.getElementById("newProjectModal");
+    document.getElementById("newProjectBtn").onclick = () => projModal.classList.add("open");
+    document.getElementById("closeProjectModalBtn").onclick = () => projModal.classList.remove("open");
+    document.getElementById("cancelProjectModalBtn").onclick = () => projModal.classList.remove("open");
+    document.getElementById("createProjectSubmit").onclick = async () => {
+      const name = document.getElementById("projectName").value.trim();
+      if (!name) return showToast("Please enter a project name");
+      try {
+        const res = await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name,
+            description: document.getElementById("projectDesc").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Create project failed");
+        document.getElementById("projectName").value = "";
+        document.getElementById("projectDesc").value = "";
+        projModal.classList.remove("open");
+        selectedProjectId = data.project.id;
+        showToast(`Created project "${data.project.name}"`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
     const modal = document.getElementById("newTaskModal");
-    document.getElementById("newTaskBtn").onclick = () => modal.classList.add("open");
+    window.openNewTaskForProject = (pid) => {
+      const projSel = document.getElementById("taskProject");
+      if (pid && projSel) projSel.value = pid;
+      modal.classList.add("open");
+    };
+    document.getElementById("newTaskBtn").onclick = () => {
+      if (selectedProjectId && selectedProjectId !== "ALL" && selectedProjectId !== "UNASSIGNED") {
+        document.getElementById("taskProject").value = selectedProjectId;
+      }
+      modal.classList.add("open");
+    };
     document.getElementById("closeModalBtn").onclick = () => modal.classList.remove("open");
     document.getElementById("cancelModalBtn").onclick = () => modal.classList.remove("open");
     document.getElementById("createTaskSubmit").onclick = async () => {

@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.DASHBOARD_PORT || 33105);
-const HOST = "127.0.0.1";
+const HOST = process.env.DASHBOARD_HOST || "127.0.0.1";
+const DASHBOARD_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const DB_CONTAINER = process.env.NEUROS_DB_CONTAINER || "neuros-db-1";
 const PAPERCLIP_URL = process.env.PAPERCLIP_URL || "http://127.0.0.1:33101";
 // Board API key for Paperclip's authenticated HTTP API. Wakes must go through
@@ -109,7 +110,7 @@ async function getState() {
       ),
       'projects', COALESCE((
         SELECT json_agg(p ORDER BY p.name) FROM (
-          SELECT id, name FROM projects
+          SELECT id, name, description, status FROM projects WHERE archived_at IS NULL
         ) p
       ), '[]'::json),
       'pool', (
@@ -266,8 +267,26 @@ function sendJson(res, status, data) {
   res.end(payload);
 }
 
+function checkBasicAuth(req, res) {
+  if (!DASHBOARD_PASSWORD) return true;
+  const header = req.headers.authorization || "";
+  if (header.startsWith("Basic ")) {
+    const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
+    const sep = decoded.indexOf(":");
+    const pass = sep >= 0 ? decoded.slice(sep + 1) : decoded;
+    if (pass === DASHBOARD_PASSWORD) return true;
+  }
+  res.writeHead(401, {
+    "WWW-Authenticate": 'Basic realm="NeurOs Dashboard"',
+    "Content-Type": "text/plain; charset=utf-8",
+  });
+  res.end("Authentication required");
+  return false;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
+    if (!checkBasicAuth(req, res)) return;
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
     const pathname = url.pathname;
 
@@ -281,6 +300,28 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/state") {
       const state = await getState();
       return sendJson(res, 200, state);
+    }
+
+    if (req.method === "POST" && pathname === "/api/projects") {
+      const body = await readBody(req);
+      const name = String(body.name || "").trim();
+      if (!name) return sendJson(res, 400, { error: "Project name is required" });
+      if (name.length > 100) return sendJson(res, 400, { error: "Project name is too long" });
+      const description = body.description ? String(body.description).trim() : null;
+      const sql = `
+        WITH comp AS (
+          SELECT id FROM companies LIMIT 1
+        ),
+        inserted AS (
+          INSERT INTO projects (company_id, name, description, status, visibility)
+          SELECT comp.id, ${sqlLiteral(name)}, ${sqlLiteral(description)}, 'in_progress', 'open'
+          FROM comp
+          RETURNING id, name, description, status
+        )
+        SELECT row_to_json(inserted)::text FROM inserted;
+      `;
+      const project = await runSqlJson(sql);
+      return sendJson(res, 201, { project });
     }
 
     if (req.method === "POST" && pathname === "/api/issues") {
