@@ -8,10 +8,13 @@ services:
       POSTGRES_PASSWORD: ${NEUROS_DB_PASSWORD:?Set a URL-safe database password}
     volumes:
       - postgres:/var/lib/postgresql/data
+      # Creates the 'neuros' database for DBOS workflow state on first volume init.
+      - ./deploy/dbos/init-db.sql:/docker-entrypoint-initdb.d/01-neuros-dbos.sql:ro
     healthcheck:
-      test: [CMD, pg_isready, -U, paperclip, -d, paperclip]
+      # Verify server readiness AND that the DBOS 'neuros' database was created.
+      test: ["CMD-SHELL", "pg_isready -U paperclip -d paperclip && psql -U postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='neuros'\" | grep -q 1"]
       interval: 3s
-      timeout: 3s
+      timeout: 5s
       retries: 20
 
   paperclip:
@@ -22,6 +25,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://paperclip:${NEUROS_DB_PASSWORD}@db:5432/paperclip
+      NEUROS_DBOS_DATABASE_URL: postgres://paperclip:${NEUROS_DB_PASSWORD}@db:5432/neuros
       HOST: 0.0.0.0
       PORT: "3100"
       SERVE_UI: "true"
