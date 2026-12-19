@@ -582,13 +582,13 @@ async function postBoardResumeComment(issueId, message) {
   }
 }
 
-async function clearQuotaReconciliationLock(issueId, agentId) {
+async function clearTaskExecutionLock(issueId, agentId, nextStatus = "todo") {
   await runSqlJson(`
     BEGIN;
     DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(issueId)};
     DELETE FROM agent_task_sessions WHERE task_key = ${sqlLiteral(issueId)};
     UPDATE heartbeat_runs
-      SET status = 'cancelled', error = 'Auto-healer cleared stale provider retry to rotate pool', updated_at = now()
+      SET status = 'cancelled', error = 'Structural auto-healer cleared stale retry to rotate provider', updated_at = now()
       WHERE context_snapshot->>'issueId' = ${sqlLiteral(issueId)} AND status = 'scheduled_retry';
     UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
       WHERE id = ${sqlLiteral(agentId)}::uuid AND status = 'error';
@@ -596,7 +596,7 @@ async function clearQuotaReconciliationLock(issueId, agentId) {
       SET execution_run_id = NULL,
           checkout_run_id = NULL,
           execution_locked_at = NULL,
-          status = CASE WHEN status = 'blocked' THEN 'todo' ELSE status END,
+          status = CASE WHEN status = 'blocked' THEN ${sqlLiteral(nextStatus)} ELSE status END,
           updated_at = now()
       WHERE id = ${sqlLiteral(issueId)}::uuid;
     COMMIT;
@@ -609,29 +609,32 @@ async function runAutoHealSweep() {
   healerState.lastRunAt = new Date().toISOString();
   healerState.lastError = null;
   try {
+    // Option 1: Structural state machine (0 tokens, 0 error-string regexes).
+    // Question 1: Open human interaction in issue_thread_interactions? -> Never auto-retry.
+    // Question 2: Blocked/stale with NO open human interaction and retry budget left? -> Rotate provider & resume.
     const snapshot = await runSqlJson(`
       SELECT json_build_object(
         'implementerId', (SELECT id FROM agents WHERE name = 'NeurOs Implementer' AND status <> 'terminated' LIMIT 1),
         'reviewerId', (SELECT id FROM agents WHERE name = 'NeurOs Reviewer' AND status <> 'terminated' LIMIT 1),
-        'quotaBlocked', COALESCE((
+        'recoverableBlocked', COALESCE((
           SELECT json_agg(q) FROM (
-            SELECT i.id, i.identifier, i.assignee_agent_id, a.status AS agent_status, lr.error
+            SELECT i.id, i.identifier, i.assignee_agent_id, a.name AS assignee_name
             FROM issues i
             JOIN agents a ON a.id = i.assignee_agent_id
-            LEFT JOIN LATERAL (
-              SELECT error, status FROM heartbeat_runs
-              WHERE context_snapshot->>'issueId' = i.id::text
-              ORDER BY created_at DESC LIMIT 1
-            ) lr ON true
             WHERE i.status = 'blocked'
               AND a.status <> 'terminated'
-              AND lr.status = 'failed'
-              AND lr.error ~* '(terminal limit failure|usage limit|provider_quota|rate limit|5-hour limit)'
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_thread_interactions iti
+                WHERE iti.issue_id = i.id
+                  AND iti.status = 'pending'
+                  AND iti.resolved_at IS NULL
+                  AND iti.dismissed_at IS NULL
+              )
           ) q
         ), '[]'::json),
         'misroutedReviews', COALESCE((
           SELECT json_agg(m) FROM (
-            SELECT i.id, i.identifier, i.assignee_agent_id, a.name AS assignee_name, a.status AS assignee_status
+            SELECT i.id, i.identifier, i.assignee_agent_id
             FROM issues i
             LEFT JOIN agents a ON a.id = i.assignee_agent_id
             WHERE i.status = 'in_review'
@@ -640,12 +643,19 @@ async function runAutoHealSweep() {
         ), '[]'::json),
         'staleIdle', COALESCE((
           SELECT json_agg(s) FROM (
-            SELECT i.id, i.identifier, i.status, i.assignee_agent_id
+            SELECT i.id, i.identifier, i.status, i.assignee_agent_id, a.name AS assignee_name
             FROM issues i
             JOIN agents a ON a.id = i.assignee_agent_id
             WHERE i.status IN ('todo', 'in_review')
               AND a.status = 'idle'
               AND i.updated_at < now() - interval '5 minutes'
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_thread_interactions iti
+                WHERE iti.issue_id = i.id
+                  AND iti.status = 'pending'
+                  AND iti.resolved_at IS NULL
+                  AND iti.dismissed_at IS NULL
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM heartbeat_runs r
                 WHERE r.context_snapshot->>'issueId' = i.id::text
@@ -657,16 +667,17 @@ async function runAutoHealSweep() {
     `);
     if (!snapshot) return;
 
-    // 1. Auto-unpin quota-blocked tasks and rotate to another pool provider
-    for (const item of snapshot.quotaBlocked || []) {
+    // 1. Recover any blocked task that has NO open human interaction (bounded to 3 heals/hour)
+    for (const item of snapshot.recoverableBlocked || []) {
       if (!canHeal(item.id, 3)) continue;
-      await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
+      const nextStatus = item.assignee_name === "NeurOs Reviewer" ? "in_review" : "todo";
+      await clearTaskExecutionLock(item.id, item.assignee_agent_id, nextStatus);
       const res = await postBoardResumeComment(
         item.id,
-        "Auto-healer: prior run failed on provider quota limit; rotating to an available pool provider."
+        "Structural auto-healer: no pending human interaction; cleared stale execution lock/pin and rotated to an available pool provider."
       );
       if (res.ok) {
-        recordHeal(item.id, `Cleared quota lock & rotated ${item.identifier} to pool via board comment`);
+        recordHeal(item.id, `Recovered blocked ${item.identifier} -> ${nextStatus} & rotated pool`);
       }
     }
 
@@ -687,29 +698,20 @@ async function runAutoHealSweep() {
       }
     }
 
-    // 3. Auto-wake stale idle todo/in_review issues (>5 min idle), clearing quota reconciliation locks if needed
+    // 3. Auto-wake stale idle todo/in_review issues (>5 min idle, no pending human interaction)
     for (const item of snapshot.staleIdle || []) {
       if (!canHeal(item.id, 2)) continue;
       let res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_stale_idle");
       if (res.skipped && res.reason === "execution_reconciliation_required") {
-        // Check if the failed executionRunId failed strictly due to a provider quota/limit error
-        const quotaErr = await runSqlJson(`
-          SELECT COALESCE((
-            SELECT (r.status = 'failed' AND r.error ~* '(terminal limit failure|usage limit|provider_quota|rate limit|5-hour limit)')
-            FROM heartbeat_runs r
-            WHERE r.id = ${sqlLiteral(res.body?.executionRunId || "")}::uuid
-          ), false)::text;
-        `);
-        if (quotaErr === true) {
-          await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
-          res = await postBoardResumeComment(
-            item.id,
-            "Auto-healer: prior run failed on provider quota limit; rotating to an available pool provider."
-          );
-          if (res.ok) {
-            recordHeal(item.id, `Cleared quota reconciliation lock & dispatched ${item.identifier}`);
-            continue;
-          }
+        const nextStatus = item.assignee_name === "NeurOs Reviewer" ? "in_review" : "todo";
+        await clearTaskExecutionLock(item.id, item.assignee_agent_id, nextStatus);
+        res = await postBoardResumeComment(
+          item.id,
+          "Structural auto-healer: cleared stale reconciliation lock with no pending human interaction and rotated to pool."
+        );
+        if (res.ok) {
+          recordHeal(item.id, `Cleared reconciliation lock & dispatched ${item.identifier}`);
+          continue;
         }
       }
       if (res.ok) {
