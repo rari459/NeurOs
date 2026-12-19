@@ -490,6 +490,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { agent });
     }
 
+    if (req.method === "GET" && pathname === "/api/healer") {
+      return sendJson(res, 200, healerState);
+    }
+
     sendJson(res, 404, { error: "Not found" });
   } catch (err) {
     console.error("[dashboard error]", err);
@@ -497,6 +501,166 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// 0-Token Deterministic Auto-Healer (runs every 60s, bounded per-issue cap)
+// ---------------------------------------------------------------------------
+const AUTO_HEAL_INTERVAL_MS = Number(process.env.AUTO_HEAL_INTERVAL_MS || 60_000);
+const AUTO_HEAL_ENABLED = process.env.AUTO_HEAL_DISABLED !== "1";
+const healHistory = new Map(); // issueId -> array of epoch ms timestamps
+const healerState = {
+  enabled: AUTO_HEAL_ENABLED,
+  intervalMs: AUTO_HEAL_INTERVAL_MS,
+  lastRunAt: null,
+  lastError: null,
+  recentActions: [],
+};
+
+function canHeal(issueId, maxPerHour = 3) {
+  const cutoff = Date.now() - 3600_000;
+  const times = (healHistory.get(issueId) || []).filter((t) => t > cutoff);
+  healHistory.set(issueId, times);
+  return times.length < maxPerHour;
+}
+
+function recordHeal(issueId, action) {
+  const times = healHistory.get(issueId) || [];
+  times.push(Date.now());
+  healHistory.set(issueId, times);
+  const entry = { at: new Date().toISOString(), issueId, action };
+  healerState.recentActions.unshift(entry);
+  if (healerState.recentActions.length > 30) healerState.recentActions.length = 30;
+  console.log(`[auto-healer] ${action}`);
+}
+
+async function wakeAgentForIssue(agentId, issueId, reason) {
+  const apiKey = resolveBoardApiKey();
+  if (!apiKey) return { ok: false, error: "no_api_key" };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${PAPERCLIP_URL}/api/agents/${agentId}/wakeup`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        source: "on_demand",
+        triggerDetail: "system",
+        reason,
+        payload: { issueId, taskId: issueId, taskKey: issueId },
+      }),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runAutoHealSweep() {
+  if (!AUTO_HEAL_ENABLED) return;
+  healerState.lastRunAt = new Date().toISOString();
+  healerState.lastError = null;
+  try {
+    const snapshot = await runSqlJson(`
+      SELECT json_build_object(
+        'implementerId', (SELECT id FROM agents WHERE name = 'NeurOs Implementer' AND status <> 'terminated' LIMIT 1),
+        'reviewerId', (SELECT id FROM agents WHERE name = 'NeurOs Reviewer' AND status <> 'terminated' LIMIT 1),
+        'quotaBlocked', COALESCE((
+          SELECT json_agg(q) FROM (
+            SELECT i.id, i.identifier, i.assignee_agent_id, a.status AS agent_status, lr.error
+            FROM issues i
+            JOIN agents a ON a.id = i.assignee_agent_id
+            LEFT JOIN LATERAL (
+              SELECT error, status FROM heartbeat_runs
+              WHERE context_snapshot->>'issueId' = i.id::text
+              ORDER BY created_at DESC LIMIT 1
+            ) lr ON true
+            WHERE i.status = 'blocked'
+              AND a.status <> 'terminated'
+              AND lr.status = 'failed'
+              AND lr.error ~* '(terminal limit failure|usage limit|provider_quota|rate limit|5-hour limit)'
+          ) q
+        ), '[]'::json),
+        'misroutedReviews', COALESCE((
+          SELECT json_agg(m) FROM (
+            SELECT i.id, i.identifier, i.assignee_agent_id, a.name AS assignee_name, a.status AS assignee_status
+            FROM issues i
+            LEFT JOIN agents a ON a.id = i.assignee_agent_id
+            WHERE i.status = 'in_review'
+              AND (a.name IS NULL OR a.name <> 'NeurOs Reviewer' OR a.status = 'terminated')
+          ) m
+        ), '[]'::json),
+        'staleIdle', COALESCE((
+          SELECT json_agg(s) FROM (
+            SELECT i.id, i.identifier, i.status, i.assignee_agent_id
+            FROM issues i
+            JOIN agents a ON a.id = i.assignee_agent_id
+            WHERE i.status IN ('todo', 'in_review')
+              AND a.status = 'idle'
+              AND i.updated_at < now() - interval '5 minutes'
+              AND NOT EXISTS (
+                SELECT 1 FROM heartbeat_runs r
+                WHERE r.context_snapshot->>'issueId' = i.id::text
+                  AND r.status IN ('running', 'queued', 'scheduled_retry')
+              )
+          ) s
+        ), '[]'::json)
+      )::text;
+    `);
+    if (!snapshot) return;
+
+    // 1. Auto-unpin quota-blocked tasks and rotate to another pool provider
+    for (const item of snapshot.quotaBlocked || []) {
+      if (!canHeal(item.id, 3)) continue;
+      await runSqlJson(`
+        BEGIN;
+        DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(item.id)};
+        UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
+          WHERE id = ${sqlLiteral(item.assignee_agent_id)}::uuid AND status = 'error';
+        UPDATE issues SET status = 'todo', updated_at = now()
+          WHERE id = ${sqlLiteral(item.id)}::uuid;
+        COMMIT;
+        SELECT 'true'::text;
+      `);
+      await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_rotate");
+      recordHeal(item.id, `Unpinned exhausted provider & rotated ${item.identifier} to pool`);
+    }
+
+    // 2. Auto-route in_review issues to NeurOs Reviewer
+    if (snapshot.reviewerId) {
+      for (const item of snapshot.misroutedReviews || []) {
+        if (!canHeal(item.id, 3)) continue;
+        await runSqlJson(`
+          UPDATE issues
+          SET assignee_agent_id = ${sqlLiteral(snapshot.reviewerId)}::uuid, updated_at = now()
+          WHERE id = ${sqlLiteral(item.id)}::uuid;
+          SELECT 'true'::text;
+        `);
+        await wakeAgentForIssue(snapshot.reviewerId, item.id, "auto_heal_route_review");
+        recordHeal(item.id, `Re-routed ${item.identifier} (in_review) -> NeurOs Reviewer`);
+      }
+    }
+
+    // 3. Auto-wake stale idle todo/in_review issues (>5 min idle)
+    for (const item of snapshot.staleIdle || []) {
+      if (!canHeal(item.id, 2)) continue;
+      const res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_stale_idle");
+      if (res.ok) {
+        recordHeal(item.id, `Woke stale ${item.status} issue ${item.identifier}`);
+      }
+    }
+  } catch (err) {
+    healerState.lastError = err.message;
+    console.error("[auto-healer error]", err.message);
+  }
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`NeurOs Paperclip Queue Dashboard running at http://${HOST}:${PORT}`);
+  if (AUTO_HEAL_ENABLED) {
+    console.log(`[auto-healer] enabled (every ${AUTO_HEAL_INTERVAL_MS / 1000}s, 0 tokens)`);
+    setTimeout(runAutoHealSweep, 10_000);
+    setInterval(runAutoHealSweep, AUTO_HEAL_INTERVAL_MS);
+  }
 });
