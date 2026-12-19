@@ -550,12 +550,34 @@ async function wakeAgentForIssue(agentId, issueId, reason) {
         payload: { issueId, taskId: issueId, taskKey: issueId },
       }),
     });
-    return { ok: res.ok, status: res.status };
+    const text = await res.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch {}
+    const skipped = body?.status === "skipped";
+    return { ok: res.ok && !skipped, status: res.status, skipped, reason: body?.reason || null, body };
   } catch (err) {
     return { ok: false, error: err.message };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function clearQuotaReconciliationLock(issueId, agentId) {
+  await runSqlJson(`
+    BEGIN;
+    DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(issueId)};
+    UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
+      WHERE id = ${sqlLiteral(agentId)}::uuid AND status = 'error';
+    UPDATE issues
+      SET execution_run_id = NULL,
+          checkout_run_id = NULL,
+          execution_locked_at = NULL,
+          status = CASE WHEN status = 'blocked' THEN 'todo' ELSE status END,
+          updated_at = now()
+      WHERE id = ${sqlLiteral(issueId)}::uuid;
+    COMMIT;
+    SELECT 'true'::text;
+  `);
 }
 
 async function runAutoHealSweep() {
@@ -614,18 +636,11 @@ async function runAutoHealSweep() {
     // 1. Auto-unpin quota-blocked tasks and rotate to another pool provider
     for (const item of snapshot.quotaBlocked || []) {
       if (!canHeal(item.id, 3)) continue;
-      await runSqlJson(`
-        BEGIN;
-        DELETE FROM ai_connection_task_pins WHERE task_key = ${sqlLiteral(item.id)};
-        UPDATE agents SET status = 'idle', error_reason = NULL, updated_at = now()
-          WHERE id = ${sqlLiteral(item.assignee_agent_id)}::uuid AND status = 'error';
-        UPDATE issues SET status = 'todo', updated_at = now()
-          WHERE id = ${sqlLiteral(item.id)}::uuid;
-        COMMIT;
-        SELECT 'true'::text;
-      `);
-      await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_rotate");
-      recordHeal(item.id, `Unpinned exhausted provider & rotated ${item.identifier} to pool`);
+      await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
+      const res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_rotate");
+      if (res.ok) {
+        recordHeal(item.id, `Cleared quota lock & rotated ${item.identifier} to pool`);
+      }
     }
 
     // 2. Auto-route in_review issues to NeurOs Reviewer
@@ -638,15 +653,35 @@ async function runAutoHealSweep() {
           WHERE id = ${sqlLiteral(item.id)}::uuid;
           SELECT 'true'::text;
         `);
-        await wakeAgentForIssue(snapshot.reviewerId, item.id, "auto_heal_route_review");
-        recordHeal(item.id, `Re-routed ${item.identifier} (in_review) -> NeurOs Reviewer`);
+        const res = await wakeAgentForIssue(snapshot.reviewerId, item.id, "auto_heal_route_review");
+        if (res.ok) {
+          recordHeal(item.id, `Re-routed ${item.identifier} (in_review) -> NeurOs Reviewer`);
+        }
       }
     }
 
-    // 3. Auto-wake stale idle todo/in_review issues (>5 min idle)
+    // 3. Auto-wake stale idle todo/in_review issues (>5 min idle), clearing quota reconciliation locks if needed
     for (const item of snapshot.staleIdle || []) {
       if (!canHeal(item.id, 2)) continue;
-      const res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_stale_idle");
+      let res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_stale_idle");
+      if (res.skipped && res.reason === "execution_reconciliation_required") {
+        // Check if the failed executionRunId failed strictly due to a provider quota/limit error
+        const quotaErr = await runSqlJson(`
+          SELECT COALESCE((
+            SELECT (r.status = 'failed' AND r.error ~* '(terminal limit failure|usage limit|provider_quota|rate limit|5-hour limit)')
+            FROM heartbeat_runs r
+            WHERE r.id = ${sqlLiteral(res.body?.executionRunId || "")}::uuid
+          ), false)::text;
+        `);
+        if (quotaErr === true) {
+          await clearQuotaReconciliationLock(item.id, item.assignee_agent_id);
+          res = await wakeAgentForIssue(item.assignee_agent_id, item.id, "auto_heal_quota_reconcile");
+          if (res.ok) {
+            recordHeal(item.id, `Cleared quota reconciliation lock & dispatched ${item.identifier}`);
+            continue;
+          }
+        }
+      }
       if (res.ok) {
         recordHeal(item.id, `Woke stale ${item.status} issue ${item.identifier}`);
       }
