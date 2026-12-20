@@ -928,6 +928,9 @@
             <span class="agent-sub">${esc(a.adapter_type)}${a.model ? ` · ${esc(a.model)}` : ""}${a.acpx_agent ? ` (${esc(a.acpx_agent)})` : ""}</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
+            <select class="inline-select" title="Turn timeout (seconds)" onchange="setAgentTimeout('${a.id}', Number(this.value))">
+              ${[300, 480, 600, 900].map(sec => `<option value="${sec}" ${(Number(a.timeout_sec) || 300) === sec ? "selected" : ""}>${sec}s</option>`).join("")}
+            </select>
             <span class="pill ${pillClassForAgent(a.status)}">${esc(a.status)}</span>
             <button class="btn btn-sm" onclick="toggleAgent('${a.id}', '${a.status === "paused" ? "idle" : "paused"}')">
               ${a.status === "paused" ? "Resume" : "Pause"}
@@ -1059,6 +1062,22 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed");
         showToast(`${data.agent.name} is now ${data.agent.status}`);
+        await loadState();
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    };
+
+    window.setAgentTimeout = async (id, timeoutSec) => {
+      try {
+        const res = await fetch(`/api/agents/${id}/timeout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ timeoutSec }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed");
+        showToast(`${data.agent.name} timeout set to ${data.agent.timeout_sec}s`);
         await loadState();
       } catch (err) {
         showToast(`Error: ${err.message}`);

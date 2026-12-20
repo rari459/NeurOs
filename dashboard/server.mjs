@@ -146,6 +146,7 @@ async function getState() {
             adapter_config->>'model' AS model,
             adapter_config->>'provider' AS provider,
             adapter_config->>'acpxAgent' AS acpx_agent,
+            COALESCE((adapter_config->>'timeoutSec')::int, 300) AS timeout_sec,
             updated_at
           FROM agents
           WHERE status <> 'terminated'
@@ -513,6 +514,24 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { lifecycle });
     }
 
+    const agentTimeoutMatch = pathname.match(/^\/api\/agents\/([0-9a-f-]{36})\/timeout$/i);
+    if (req.method === "POST" && agentTimeoutMatch) {
+      const agentId = agentTimeoutMatch[1];
+      const body = await readBody(req);
+      const timeoutSec = Math.max(120, Math.min(900, Math.round(Number(body.timeoutSec || 300))));
+      const sql = `
+        UPDATE agents
+        SET adapter_config = jsonb_set(COALESCE(adapter_config, '{}'::jsonb), '{timeoutSec}', to_jsonb(${timeoutSec}::int), true),
+            updated_at = now()
+        WHERE id = ${sqlLiteral(agentId)}::uuid
+        RETURNING id, name, (adapter_config->>'timeoutSec')::int AS timeout_sec;
+      `;
+      const agent = await runSqlJson(`WITH updated AS (${sql.replace(/;\s*$/, "")}) SELECT row_to_json(updated)::text FROM updated;`);
+      if (!agent) return sendJson(res, 404, { error: "Agent not found" });
+      recordHeal(`timeout:${agentId}`, `Set ${agent.name} timeoutSec -> ${timeoutSec}s (manual API)`);
+      return sendJson(res, 200, { agent });
+    }
+
     sendJson(res, 404, { error: "Not found" });
   } catch (err) {
     console.error("[dashboard error]", err);
@@ -625,12 +644,104 @@ async function clearTaskExecutionLock(issueId, agentId, nextStatus = "todo", for
   `);
 }
 
+const DEFAULT_AGENT_TIMEOUT_SEC = Number(process.env.DEFAULT_AGENT_TIMEOUT_SEC || 300);
+const MIN_DYNAMIC_TIMEOUT_SEC = 300;
+const MAX_DYNAMIC_TIMEOUT_SEC = 900;
+const DYNAMIC_TIMEOUT_TTL_MIN = 30;
+const appliedTimeoutDirectives = new Set(); // comment IDs already applied
+let activeTimeoutOverride = null; // { commentId, issueId, identifier, agentId, agentName, timeoutSec, appliedAt }
+
+async function setAgentTimeoutSec(agentId, timeoutSec) {
+  const clamped = Math.max(MIN_DYNAMIC_TIMEOUT_SEC, Math.min(MAX_DYNAMIC_TIMEOUT_SEC, Math.round(timeoutSec)));
+  await runSqlJson(`
+    UPDATE agents
+    SET adapter_config = jsonb_set(COALESCE(adapter_config, '{}'::jsonb), '{timeoutSec}', to_jsonb(${clamped}::int), true),
+        updated_at = now()
+    WHERE id = ${sqlLiteral(agentId)}::uuid;
+    SELECT 'true'::text;
+  `);
+  return clamped;
+}
+
+// Allow NeurOs Lead or NeurOs Reviewer to temporarily adjust timeoutSec for an
+// atomic build/test-heavy issue via `[NEUROS_TIMEOUT:480]` (300-900s) in a comment.
+// Automatically reverts to DEFAULT_AGENT_TIMEOUT_SEC once the issue leaves active work or TTL expires.
+async function syncDynamicTimeouts() {
+  const directives = await runSqlJson(`
+    SELECT COALESCE(json_agg(d), '[]'::json)::text FROM (
+      SELECT
+        c.id AS comment_id,
+        c.issue_id,
+        i.identifier,
+        i.status AS issue_status,
+        i.assignee_agent_id,
+        target.name AS target_agent_name,
+        author.name AS author_name,
+        (regexp_match(c.body, '\\[NEUROS_TIMEOUT:([0-9]{3,4})\\]'))[1]::int AS requested_sec,
+        c.created_at
+      FROM issue_comments c
+      JOIN issues i ON i.id = c.issue_id
+      JOIN agents author ON author.id = c.author_agent_id
+      LEFT JOIN agents target ON target.id = i.assignee_agent_id
+      WHERE author.name IN ('NeurOs Lead', 'NeurOs Reviewer')
+        AND i.status IN ('todo', 'in_progress')
+        AND c.body ~ '\\[NEUROS_TIMEOUT:[0-9]{3,4}\\]'
+        AND c.created_at > now() - interval '${DYNAMIC_TIMEOUT_TTL_MIN} minutes'
+      ORDER BY c.created_at DESC
+      LIMIT 5
+    ) d;
+  `);
+
+  const latest = Array.isArray(directives) && directives.length ? directives[0] : null;
+  if (latest && latest.assignee_agent_id && !appliedTimeoutDirectives.has(latest.comment_id)) {
+    const applied = await setAgentTimeoutSec(latest.assignee_agent_id, latest.requested_sec);
+    appliedTimeoutDirectives.add(latest.comment_id);
+    activeTimeoutOverride = {
+      commentId: latest.comment_id,
+      issueId: latest.issue_id,
+      identifier: latest.identifier,
+      agentId: latest.assignee_agent_id,
+      agentName: latest.target_agent_name || "worker",
+      timeoutSec: applied,
+      setBy: latest.author_name,
+      appliedAt: Date.now(),
+    };
+    recordHeal(
+      `timeout:${latest.issue_id}`,
+      `${latest.author_name} set temporary timeoutSec=${applied}s on ${activeTimeoutOverride.agentName} for ${latest.identifier} (auto-reverts to ${DEFAULT_AGENT_TIMEOUT_SEC}s)`
+    );
+    return;
+  }
+
+  // Auto-revert active override when its issue finishes or TTL expires
+  if (activeTimeoutOverride) {
+    const expired = Date.now() - activeTimeoutOverride.appliedAt > DYNAMIC_TIMEOUT_TTL_MIN * 60_000;
+    const statusRow = await runSqlJson(`
+      SELECT row_to_json(i)::text FROM (
+        SELECT status FROM issues WHERE id = ${sqlLiteral(activeTimeoutOverride.issueId)}::uuid
+      ) i;
+    `);
+    const finished = !statusRow || !["todo", "in_progress"].includes(statusRow.status);
+    if (expired || finished) {
+      await setAgentTimeoutSec(activeTimeoutOverride.agentId, DEFAULT_AGENT_TIMEOUT_SEC);
+      recordHeal(
+        `timeout:reset:${activeTimeoutOverride.issueId}`,
+        `Reverted ${activeTimeoutOverride.agentName} timeoutSec -> ${DEFAULT_AGENT_TIMEOUT_SEC}s (${expired ? "TTL expired" : `${activeTimeoutOverride.identifier} now ${statusRow?.status || "closed"}`})`
+      );
+      activeTimeoutOverride = null;
+    }
+  }
+}
+
 async function runAutoHealSweep() {
   if (!AUTO_HEAL_ENABLED) return;
   healerState.lastRunAt = new Date().toISOString();
   healerState.lastError = null;
   try {
-    // 0a. Structural zombie-agent recovery: if an agent is stuck in 'running'/'error'
+    // 0a. Sync any Lead/Reviewer [NEUROS_TIMEOUT:<sec>] overrides & auto-revert completed ones
+    await syncDynamicTimeouts();
+
+    // 0b. Structural zombie-agent recovery: if an agent is stuck in 'running'/'error'
     // for >60s with ZERO actual running/queued heartbeat_runs, reset it to 'idle'.
     const zombies = await runSqlJson(`
       WITH cleared AS (
