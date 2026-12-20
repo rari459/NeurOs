@@ -703,6 +703,18 @@ async function runAutoHealSweep() {
                   AND iti.resolved_at IS NULL
                   AND iti.dismissed_at IS NULL
               )
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_relations rel
+                JOIN issues blocker ON blocker.id = rel.issue_id
+                WHERE rel.related_issue_id = i.id
+                  AND rel.type = 'blocks'
+                  AND blocker.status NOT IN ('done', 'cancelled')
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM issues child
+                WHERE child.parent_id = i.id
+                  AND child.status NOT IN ('done', 'cancelled')
+              )
           ) q
         ), '[]'::json),
         'misroutedReviews', COALESCE((
@@ -719,7 +731,7 @@ async function runAutoHealSweep() {
             SELECT i.id, i.identifier, i.status, i.assignee_agent_id, a.name AS assignee_name
             FROM issues i
             JOIN agents a ON a.id = i.assignee_agent_id
-            WHERE i.status IN ('todo', 'in_review')
+            WHERE i.status IN ('todo', 'in_progress', 'in_review')
               AND a.status = 'idle'
               AND i.updated_at < now() - interval '5 minutes'
               AND NOT EXISTS (
@@ -728,6 +740,13 @@ async function runAutoHealSweep() {
                   AND iti.status = 'pending'
                   AND iti.resolved_at IS NULL
                   AND iti.dismissed_at IS NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM issue_relations rel
+                JOIN issues blocker ON blocker.id = rel.issue_id
+                WHERE rel.related_issue_id = i.id
+                  AND rel.type = 'blocks'
+                  AND blocker.status NOT IN ('done', 'cancelled')
               )
               AND NOT EXISTS (
                 SELECT 1 FROM heartbeat_runs r
@@ -764,7 +783,7 @@ async function runAutoHealSweep() {
                       to_timestamp(0)
                     )
                   ORDER BY r.created_at DESC
-                  LIMIT 3
+                  LIMIT 2
                 ) recent
                 WHERE recent.status IN ('failed', 'timed_out')
               ) AS recent_consecutive_failures
@@ -798,17 +817,17 @@ async function runAutoHealSweep() {
                       to_timestamp(0)
                     )
                   ORDER BY r.created_at DESC
-                  LIMIT 3
+                  LIMIT 2
                 ) recent
                 WHERE recent.status IN ('failed', 'timed_out')
-              ) >= 3
+              ) >= 2
           ) t
         ), '[]'::json)
       )::text;
     `);
     if (!snapshot) return;
 
-    // 0. Repeated-failure escalation (3+ consecutive failed/timed_out runs -> pause & escalate to NeurOs Lead)
+    // 0. Repeated-failure escalation (2+ consecutive failed/timed_out runs -> pause & escalate to NeurOs Lead)
     if (snapshot.leadId) {
       for (const item of snapshot.thrashingTasks || []) {
         if (!canHeal(`escalate:${item.id}`, 2)) continue;
