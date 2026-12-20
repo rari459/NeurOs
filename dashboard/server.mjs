@@ -782,7 +782,7 @@ async function runAutoHealSweep() {
             JOIN issues child ON child.parent_id = epic.id
             WHERE a.name = 'NeurOs Lead'
               AND a.status = 'idle'
-              AND epic.status IN ('todo', 'in_progress', 'in_review')
+              AND epic.status IN ('todo', 'in_progress', 'in_review', 'blocked')
               AND child.status = 'done'
               AND child.updated_at > epic.updated_at
               AND NOT EXISTS (
@@ -1042,7 +1042,10 @@ async function runAutoHealSweep() {
       if (!canHeal(epic.id, 6)) continue;
       const childrenList = (epic.done_children || []).join(", ");
       await runSqlJson(`
-        UPDATE issues SET updated_at = now() WHERE id = ${sqlLiteral(epic.id)}::uuid;
+        UPDATE issues
+        SET status = CASE WHEN status = 'blocked' THEN 'in_progress' ELSE status END,
+            updated_at = now()
+        WHERE id = ${sqlLiteral(epic.id)}::uuid;
         SELECT 'true'::text;
       `);
       const res = await postBoardResumeComment(
