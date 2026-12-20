@@ -645,11 +645,20 @@ async function clearTaskExecutionLock(issueId, agentId, nextStatus = "todo", for
 }
 
 const DEFAULT_AGENT_TIMEOUT_SEC = Number(process.env.DEFAULT_AGENT_TIMEOUT_SEC || 300);
+const AGENT_DEFAULT_TIMEOUTS = {
+  "NeurOs Lead": 600,
+  "NeurOs Implementer": 300,
+  "NeurOs Reviewer": 300,
+};
 const MIN_DYNAMIC_TIMEOUT_SEC = 300;
 const MAX_DYNAMIC_TIMEOUT_SEC = 900;
 const DYNAMIC_TIMEOUT_TTL_MIN = 30;
 const appliedTimeoutDirectives = new Set(); // comment IDs already applied
-let activeTimeoutOverride = null; // { commentId, issueId, identifier, agentId, agentName, timeoutSec, appliedAt }
+let activeTimeoutOverride = null; // { commentId, issueId, identifier, agentId, agentName, timeoutSec, revertToSec, setBy, appliedAt }
+
+function defaultTimeoutForAgent(agentName) {
+  return AGENT_DEFAULT_TIMEOUTS[agentName] || DEFAULT_AGENT_TIMEOUT_SEC;
+}
 
 async function setAgentTimeoutSec(agentId, timeoutSec) {
   const clamped = Math.max(MIN_DYNAMIC_TIMEOUT_SEC, Math.min(MAX_DYNAMIC_TIMEOUT_SEC, Math.round(timeoutSec)));
@@ -696,19 +705,22 @@ async function syncDynamicTimeouts() {
   if (latest && latest.assignee_agent_id && !appliedTimeoutDirectives.has(latest.comment_id)) {
     const applied = await setAgentTimeoutSec(latest.assignee_agent_id, latest.requested_sec);
     appliedTimeoutDirectives.add(latest.comment_id);
+    const targetName = latest.target_agent_name || "worker";
+    const revertToSec = defaultTimeoutForAgent(targetName);
     activeTimeoutOverride = {
       commentId: latest.comment_id,
       issueId: latest.issue_id,
       identifier: latest.identifier,
       agentId: latest.assignee_agent_id,
-      agentName: latest.target_agent_name || "worker",
+      agentName: targetName,
       timeoutSec: applied,
+      revertToSec,
       setBy: latest.author_name,
       appliedAt: Date.now(),
     };
     recordHeal(
       `timeout:${latest.issue_id}`,
-      `${latest.author_name} set temporary timeoutSec=${applied}s on ${activeTimeoutOverride.agentName} for ${latest.identifier} (auto-reverts to ${DEFAULT_AGENT_TIMEOUT_SEC}s)`
+      `${latest.author_name} set temporary timeoutSec=${applied}s on ${activeTimeoutOverride.agentName} for ${latest.identifier} (auto-reverts to ${revertToSec}s)`
     );
     return;
   }
@@ -721,15 +733,82 @@ async function syncDynamicTimeouts() {
         SELECT status FROM issues WHERE id = ${sqlLiteral(activeTimeoutOverride.issueId)}::uuid
       ) i;
     `);
-    const finished = !statusRow || !["todo", "in_progress"].includes(statusRow.status);
+    const finished = !statusRow || !["todo", "in_progress", "in_review"].includes(statusRow.status);
     if (expired || finished) {
-      await setAgentTimeoutSec(activeTimeoutOverride.agentId, DEFAULT_AGENT_TIMEOUT_SEC);
+      const revertSec = activeTimeoutOverride.revertToSec || defaultTimeoutForAgent(activeTimeoutOverride.agentName);
+      await setAgentTimeoutSec(activeTimeoutOverride.agentId, revertSec);
       recordHeal(
         `timeout:reset:${activeTimeoutOverride.issueId}`,
-        `Reverted ${activeTimeoutOverride.agentName} timeoutSec -> ${DEFAULT_AGENT_TIMEOUT_SEC}s (${expired ? "TTL expired" : `${activeTimeoutOverride.identifier} now ${statusRow?.status || "closed"}`})`
+        `Reverted ${activeTimeoutOverride.agentName} timeoutSec -> ${revertSec}s (${expired ? "TTL expired" : `${activeTimeoutOverride.identifier} now ${statusRow?.status || "closed"}`})`
       );
       activeTimeoutOverride = null;
     }
+  }
+
+  // Tier 1 auto-bump fallback: if NeurOs Lead or NeurOs Reviewer hits 2+ consecutive
+  // failures (e.g. killed mid-turn by timeout before it could post a comment),
+  // automatically bump its timeoutSec by +180s (capped at 900s) and resume.
+  const thrashingMeta = await runSqlJson(`
+    SELECT COALESCE(json_agg(m), '[]'::json)::text FROM (
+      SELECT
+        i.id AS issue_id,
+        i.identifier,
+        i.status AS issue_status,
+        i.assignee_agent_id AS agent_id,
+        a.name AS agent_name,
+        COALESCE((a.adapter_config->>'timeoutSec')::int, 300) AS current_timeout_sec
+      FROM issues i
+      JOIN agents a ON a.id = i.assignee_agent_id
+      WHERE i.status IN ('todo', 'in_progress', 'in_review')
+        AND a.name IN ('NeurOs Lead', 'NeurOs Reviewer')
+        AND a.status <> 'terminated'
+        AND COALESCE((a.adapter_config->>'timeoutSec')::int, 300) < ${MAX_DYNAMIC_TIMEOUT_SEC}
+        AND NOT EXISTS (
+          SELECT 1 FROM heartbeat_runs r
+          WHERE r.context_snapshot->>'issueId' = i.id::text
+            AND r.status IN ('running', 'queued')
+        )
+        AND (
+          SELECT count(*) FROM (
+            SELECT r.status
+            FROM heartbeat_runs r
+            WHERE r.context_snapshot->>'issueId' = i.id::text
+              AND r.status IN ('succeeded', 'failed', 'timed_out')
+              AND r.created_at > now() - interval '30 minutes'
+            ORDER BY r.created_at DESC
+            LIMIT 2
+          ) recent
+          WHERE recent.status IN ('failed', 'timed_out')
+        ) >= 2
+    ) m;
+  `);
+
+  for (const item of thrashingMeta || []) {
+    if (!canHeal(`autobump:${item.issue_id}`, 2)) continue;
+    const nextSec = Math.min(MAX_DYNAMIC_TIMEOUT_SEC, Number(item.current_timeout_sec || defaultTimeoutForAgent(item.agent_name)) + 180);
+    const applied = await setAgentTimeoutSec(item.agent_id, nextSec);
+    const revertToSec = defaultTimeoutForAgent(item.agent_name);
+    activeTimeoutOverride = {
+      commentId: `autobump:${item.issue_id}:${Date.now()}`,
+      issueId: item.issue_id,
+      identifier: item.identifier,
+      agentId: item.agent_id,
+      agentName: item.agent_name,
+      timeoutSec: applied,
+      revertToSec,
+      setBy: "Tier 1 auto-bump",
+      appliedAt: Date.now(),
+    };
+    const nextStatus = item.agent_name === "NeurOs Reviewer" ? "in_review" : "in_progress";
+    await clearTaskExecutionLock(item.issue_id, item.agent_id, nextStatus, false);
+    await postBoardResumeComment(
+      item.issue_id,
+      `Structural auto-healer: ${item.agent_name} hit 2 consecutive failures on ${item.identifier}; auto-bumped timeoutSec to ${applied}s (auto-reverts to ${revertToSec}s on completion) and resumed.`
+    );
+    recordHeal(
+      `autobump:${item.issue_id}`,
+      `Auto-bumped ${item.agent_name} timeoutSec -> ${applied}s for ${item.identifier} (reverts to ${revertToSec}s)`
+    );
   }
 }
 
